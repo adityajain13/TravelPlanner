@@ -62,7 +62,7 @@ export function budgetLines(state: TripState, convert: (a: number, c: string) =>
     category: normCategory(e.category),
     amount: e.amount,
     currency: e.currency,
-    converted: convert(e.amount, e.currency),
+    converted: e.charged != null ? convert(e.charged, e.chargedCurrency ?? tripCurrency) : convert(e.amount, e.currency),
     date: e.date,
     paidBy: e.paidBy && travelers.includes(e.paidBy) ? e.paidBy : travelers[0],
     splitWith: e.shares ? Object.keys(e.shares).filter((t) => travelers.includes(t)) : e.splitWith?.filter((t) => travelers.includes(t)).length ? e.splitWith.filter((t) => travelers.includes(t)) : travelers,
@@ -168,6 +168,11 @@ export function lineForItem(it: Item, state: TripState): Line {
     fromItem: true,
     item: it,
   };
+}
+
+/** What the card really charged per unit of the receipt currency (card total ÷ receipt total). */
+export function cardRate(e: { amount: number; charged?: number }): number | undefined {
+  return e.charged != null && e.amount ? e.charged / e.amount : undefined;
 }
 
 export const travelersOf = (state: TripState) => (state.meta.travelers?.length ? state.meta.travelers : ["Me"]);

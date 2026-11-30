@@ -251,6 +251,8 @@ const FIELD_LABEL: Record<string, string> = {
   endDate: "dates",
   amount: "amount",
   currency: "amount",
+  charged: "card amount",
+  chargedCurrency: "card amount",
   traveler: "traveller",
   cover: "cover photo",
 };

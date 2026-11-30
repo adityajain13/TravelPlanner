@@ -62,6 +62,9 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const [paidBy, setPaidBy] = useState(expense?.paidBy ?? people[0]);
   const [split, setSplit] = useState<Receipt["split"]>(expense?.receipt?.split ?? (people.length > 1 ? "even" : "payer"));
   const [evenWith, setEvenWith] = useState<string[]>(expense?.splitWith?.length ? expense.splitWith : people);
+  // What the card was really charged, in the card's currency (only used when it differs from the receipt's)
+  const [charged, setCharged] = useState<number | undefined>(expense?.charged);
+  const cardCur = expense?.chargedCurrency ?? currency0;
   const started = useRef(false);
   // The trip this receipt belongs to (its photo is stored under it), and the photo's JPEG until saved
   const { id: tripId } = useParams();
@@ -104,19 +107,25 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const unassigned = r.items.filter((i) => !i.who?.length).length;
   const linked = state.items.find((i) => i.id === itemId);
   const setItem: SetItem = (k, patch) => setR((x) => ({ ...x, items: x.items.map((it, j) => (j === k ? { ...it, ...patch } : it)) }));
+  // The card amount only counts when the receipt is in another currency than the card's
+  const cardCharge = cur !== cardCur && charged != null && Number.isFinite(charged) && charged > 0 ? charged : undefined;
+  const rate = useMemo(() => (cardCharge != null && total ? cardCharge / total : undefined), [cardCharge, total]);
 
   const save = async () => {
     if (total == null || !Number.isFinite(total) || saving) return;
     setSaving(true);
     // Keep the photo with the receipt when it can be stored; offline or on failure it saves without one
     const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
-    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares });
+    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares, charged: cardCharge, cardCur });
     onClose();
   };
 
   const stops = state.items.filter((i) => i.kind === "place" && !i.section.startsWith("draft:"));
   const sameDay = stops.filter((i) => date && i.section === `day:${date}`);
-  const money = (n: number) => formatMoney(n, cur);
+  // Receipt amounts, with the card's real amount after them once the card total is known
+  const money = (n: number) => formatMoney(n, cur) + (rate != null ? ` · ${formatMoney(n * rate, cardCur)}` : "");
+  // The Save button shows the card's amount when there is one
+  const saveMoney = (n: number) => (rate != null ? formatMoney(n * rate, cardCur) : formatMoney(n, cur));
 
   return createPortal(
     <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 backdrop-blur-sm sm:p-4" onClick={onClose}>
@@ -129,6 +138,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
             <DetailsStep
               r={r} setR={setR} setItem={setItem} total={total} setTotal={setTotal} cur={cur} setCur={setCur} date={date} setDate={setDate}
               cat={cat} setCat={setCat} itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} err={err}
+              cardCur={cardCur} charged={charged} setCharged={setCharged} rate={rate}
             />
           )}
 
@@ -140,7 +150,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
         </div>
 
         {step !== "reading" && (
-          <StepFooter step={step} setStep={setStep} save={save} busy={saving} people={people} total={total} split={split} evenWith={evenWith} lineCount={r.items.length} unassigned={unassigned} money={money} />
+          <StepFooter step={step} setStep={setStep} save={save} busy={saving} people={people} total={total} split={split} evenWith={evenWith} lineCount={r.items.length} unassigned={unassigned} saveMoney={saveMoney} />
         )}
       </div>
     </div>,
@@ -163,7 +173,7 @@ async function readPhoto(img: string, state: TripState, currency0: string) {
 /** Writes the receipt as an expense: charged to the payer, split evenly, or split by item. */
 function saveReceipt(
   doc: Y.Doc,
-  { expense, people, r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares }: { expense?: Expense; people: string[]; r: Receipt; total: number; cur: string; cat: ExpenseCategory; date?: string; paidBy: string; itemId?: string; split: Receipt["split"]; evenWith: string[]; itemShares: Record<string, number> },
+  { expense, people, r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares, charged, cardCur }: { expense?: Expense; people: string[]; r: Receipt; total: number; cur: string; cat: ExpenseCategory; date?: string; paidBy: string; itemId?: string; split: Receipt["split"]; evenWith: string[]; itemShares: Record<string, number>; charged?: number; cardCur: string },
 ) {
   const base = {
     id: expense?.id,
@@ -177,6 +187,9 @@ function saveReceipt(
     paidBy,
     itemId,
     receipt: { ...r, split },
+    // Only when the card was charged in another currency; undefined removes the stored fields
+    charged,
+    chargedCurrency: charged != null ? cardCur : undefined,
   };
   if (split === "payer") saveExpense(doc, { ...base, splitWith: [paidBy], shares: undefined });
   else if (split === "even") saveExpense(doc, { ...base, splitWith: evenWith.length && evenWith.length < people.length ? evenWith : undefined, shares: undefined });
@@ -239,10 +252,14 @@ interface DetailsProps {
   stops: Item[];
   sameDay: Item[];
   err: string | null;
+  cardCur: string;
+  charged: number | undefined;
+  setCharged: Setter<number | undefined>;
+  rate: number | undefined;
 }
 
 /** Step 1: the merchant, date, currency, stop, category, line items and totals, as read or typed in. */
-function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err }: DetailsProps) {
+function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate }: DetailsProps) {
   return (
     <div className="space-y-4">
       {err && <p className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}. Fill it in by hand, or try a clearer photo.</p>}
@@ -257,9 +274,9 @@ function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, set
 
       <CategoryChips cat={cat} setCat={setCat} />
 
-      <LineItems r={r} setR={setR} setItem={setItem} />
+      <LineItems r={r} setR={setR} setItem={setItem} rate={rate} cardCur={cardCur} />
 
-      <TotalsBlock r={r} setR={setR} total={total} setTotal={setTotal} />
+      <TotalsBlock r={r} setR={setR} total={total} setTotal={setTotal} cur={cur} cardCur={cardCur} charged={charged} setCharged={setCharged} />
     </div>
   );
 }
@@ -303,7 +320,7 @@ function CategoryChips({ cat, setCat }: { cat: ExpenseCategory; setCat: Setter<E
 }
 
 /** The line-items box: edit a line's name and price, mark it taxable, remove it, or add one. */
-function LineItems({ r, setR, setItem }: { r: Receipt; setR: Setter<Receipt>; setItem: SetItem }) {
+function LineItems({ r, setR, setItem, rate, cardCur }: { r: Receipt; setR: Setter<Receipt>; setItem: SetItem; rate: number | undefined; cardCur: string }) {
   return (
     <div className="rounded-2xl border border-line">
       {r.items.map((it, k) => (
@@ -322,6 +339,7 @@ function LineItems({ r, setR, setItem }: { r: Receipt; setR: Setter<Receipt>; se
             className="w-20 bg-transparent py-1 text-right text-[14px] tabular-nums outline-none"
             aria-label="Price"
           />
+          {rate != null && Number.isFinite(it.price) && <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-muted">{formatMoney(it.price * rate, cardCur)}</span>}
           <button onClick={() => setR({ ...r, items: r.items.filter((_, j) => j !== k) })} className="text-muted hover:text-danger" aria-label="Remove line">
             <Trash2 className="size-3.5" />
           </button>
@@ -335,7 +353,7 @@ function LineItems({ r, setR, setItem }: { r: Receipt; setR: Setter<Receipt>; se
 }
 
 /** Tax, tip and total, with the switch between tax included in the prices or added on top. */
-function TotalsBlock({ r, setR, total, setTotal }: { r: Receipt; setR: Setter<Receipt>; total: number | undefined; setTotal: Setter<number | undefined> }) {
+function TotalsBlock({ r, setR, total, setTotal, cur, cardCur, charged, setCharged }: { r: Receipt; setR: Setter<Receipt>; total: number | undefined; setTotal: Setter<number | undefined>; cur: string; cardCur: string; charged: number | undefined; setCharged: Setter<number | undefined> }) {
   return (
     <div className="space-y-1.5 text-[14px]">
       <label className="flex items-center justify-between gap-3">
@@ -350,6 +368,22 @@ function TotalsBlock({ r, setR, total, setTotal }: { r: Receipt; setR: Setter<Re
         <span>Total</span>
         <input type="number" step="any" value={total ?? ""} onChange={(e) => setTotal(e.target.value === "" ? undefined : Number(e.target.value))} className="w-28 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none focus:ring-1 focus:ring-accent" />
       </label>
+      {cur !== cardCur && (
+        <>
+          <label className="flex items-center justify-between gap-3">
+            <span className="text-muted">On your card</span>
+            <span className="flex items-center gap-1.5">
+              <input type="number" step="any" value={charged ?? ""} onChange={(e) => setCharged(e.target.value === "" ? undefined : Number(e.target.value))} className="w-28 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none focus:ring-1 focus:ring-accent" />
+              <span className="text-[12px] font-semibold text-muted">{cardCur}</span>
+            </span>
+          </label>
+          {total != null && total > 0 && charged != null && charged > 0 && (
+            <p className="text-right text-[12px] text-muted tabular-nums">
+              1 {cur} = {(charged / total).toPrecision(4)} {cardCur} · card rate
+            </p>
+          )}
+        </>
+      )}
       <button onClick={() => setR({ ...r, taxIncluded: !r.taxIncluded })} className="text-[12px] font-semibold text-muted underline-offset-2 hover:text-fg hover:underline">
         {r.taxIncluded ? "Tax is added on top instead" : "Prices already include tax"}
       </button>
@@ -447,7 +481,7 @@ function ItemsStep({ r, people, costs, itemShares, unassigned, money, setItem }:
 }
 
 /** The bottom bar: the Next or Save button for the current step. */
-function StepFooter({ step, setStep, save, busy, people, total, split, evenWith, lineCount, unassigned, money }: { step: Step; setStep: Setter<Step>; save: () => void; busy: boolean; people: string[]; total: number | undefined; split: Receipt["split"]; evenWith: string[]; lineCount: number; unassigned: number; money: (n: number) => string }) {
+function StepFooter({ step, setStep, save, busy, people, total, split, evenWith, lineCount, unassigned, saveMoney }: { step: Step; setStep: Setter<Step>; save: () => void; busy: boolean; people: string[]; total: number | undefined; split: Receipt["split"]; evenWith: string[]; lineCount: number; unassigned: number; saveMoney: (n: number) => string }) {
   return (
     <div className="border-t border-line p-4">
       {step === "details" && (
@@ -466,12 +500,12 @@ function StepFooter({ step, setStep, save, busy, people, total, split, evenWith,
           onClick={() => (split === "items" ? setStep("items") : save())}
           className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent disabled:opacity-50"
         >
-          {split === "items" ? "Next: who had what" : busy ? "Saving…" : `Save ${total != null ? money(total) : ""}`}
+          {split === "items" ? "Next: who had what" : busy ? "Saving…" : `Save ${total != null ? saveMoney(total) : ""}`}
         </button>
       )}
       {step === "items" && (
         <button disabled={busy || unassigned > 0 || !lineCount} onClick={save} className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent disabled:opacity-50">
-          {busy ? "Saving…" : `Save ${total != null ? money(total) : ""}`}
+          {busy ? "Saving…" : `Save ${total != null ? saveMoney(total) : ""}`}
         </button>
       )}
     </div>

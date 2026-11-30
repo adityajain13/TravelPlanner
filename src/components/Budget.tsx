@@ -278,7 +278,7 @@ function ReceiptRow({
         </span>
         <span className="text-right">
           <span className="block text-sm tabular-nums">{line.converted != null ? formatMoney(line.converted, currency) : "—"}</span>
-          {line.currency !== currency && <span className="block text-xs text-muted tabular-nums">{formatMoney(line.amount, line.currency)}</span>}
+          {line.currency !== currency && <span className="block text-xs text-muted tabular-nums">{formatMoney(line.amount, line.currency)}{line.expense?.charged != null && " · card"}</span>}
         </span>
       </button>
       {e.receipt?.photoId && (
@@ -410,7 +410,7 @@ function ExpenseRow({
       </div>
       <div className="text-right">
         <p className="text-sm tabular-nums">{line.converted != null ? formatMoney(line.converted, currency) : "—"}</p>
-        {line.currency !== currency && <p className="text-xs text-muted tabular-nums">{formatMoney(line.amount, line.currency)}</p>}
+        {line.currency !== currency && <p className="text-xs text-muted tabular-nums">{formatMoney(line.amount, line.currency)}{line.expense?.charged != null && " · card"}</p>}
       </div>
       {!readOnly && !line.expense && (
         <div className="flex w-[60px] shrink-0 justify-end opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-100">

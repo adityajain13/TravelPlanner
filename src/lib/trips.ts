@@ -213,6 +213,10 @@ export interface Expense {
   receipt?: Receipt;
   /** The stop it was spent at. */
   itemId?: string;
+  /** What the card was actually charged (e.g. 81.37 CAD for a ¥8,800 receipt). Counted in the budget instead of the exchange-rate estimate. */
+  charged?: number;
+  /** Currency of `charged`; defaults to the trip currency. */
+  chargedCurrency?: string;
   createdAt: number;
 }
 
