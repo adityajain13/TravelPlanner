@@ -5,6 +5,7 @@ import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Car, Check, ChevronDown, Columns3, Eye, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, StickyNote, Trash2 } from "lucide-react";
 import type { Item, Reservation } from "../lib/trips";
 import { RES_ICON } from "./Reservations";
+import { LiveLine, LiveTag } from "./LiveFlight";
 import { LegChip } from "./LegChip";
 import { formatDistance, formatDuration, type LegState, type TravelMode } from "../lib/routing";
 import type { PlaceResult } from "../lib/photon";
@@ -457,6 +458,7 @@ function BookingRows({
                   <span className="block truncate text-[12px] text-muted">
                     {[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}
                   </span>
+                  <LiveLine r={c.r} className="text-[12px]" />
                 </span>
                 {c.clock && <span className="shrink-0 text-[13px] font-semibold text-fg tabular-nums">{fmtTime(c.clock)}</span>}
                 <BookingNotes copies={c.copies ?? [c.r]} verb={c.verb} />
@@ -492,6 +494,7 @@ function BookingRows({
             <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-muted hover:text-fg">
               <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
               {c.label}
+              <LiveTag r={c.r} />
             </button>
           </div>
         );

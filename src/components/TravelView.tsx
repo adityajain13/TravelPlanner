@@ -9,6 +9,7 @@ import type { SectionInfo } from "./Section";
 import { goesTo, isSplitDay, legsVisibleTo, stopLabels } from "../lib/branches";
 import { WhoChips } from "./WhoChips";
 import { dayChips, RES_ICON } from "./Reservations";
+import { LiveLine } from "./LiveFlight";
 import { fmtTime } from "./TimeField";
 import { RichText, RichLine } from "./RichText";
 import { GMAPS_MODE } from "./LegChip";
@@ -231,6 +232,7 @@ function BookingCards({ chips }: { chips: ReturnType<typeof dayChips> }) {
                 {c.clock ? ` · ${fmtTime(c.clock)}` : ""}
                 {c.people ? ` · ${c.people} people` : ""}
               </p>
+              <LiveLine r={c.r} className="text-[13px]" />
             </div>
           </div>
           {[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((conf) => (

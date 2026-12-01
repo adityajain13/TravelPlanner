@@ -45,6 +45,7 @@ import { ORPHAN } from "../lib/itinerary";
 import { useInbox } from "../hooks/useInbox";
 import { useItinerary } from "../hooks/useItinerary";
 import { useTripUpkeep } from "../hooks/useTripUpkeep";
+import { useFlightStatus } from "../lib/flightStatus";
 import { useTripViewState } from "../hooks/useTripViewState";
 import { useWalkAreas, useWalkToggles } from "../hooks/useWalkAreas";
 import { walkPlan } from "../lib/walkTargets";
@@ -282,6 +283,8 @@ export function TripPage() {
   }, [timed]);
   // Background fix-ups (pins, photos, notes, old imports)
   useTripUpkeep({ doc, state, readOnly, lite, auth });
+  // Live flight status (delays, gates, belts) for flights around today; signed-in editors only
+  useFlightStatus(doc, state, !readOnly && auth === "in");
 
   // Worked out once per change (not per card per render): items grouped by name, then matched
   const copyGroups = useMemo(

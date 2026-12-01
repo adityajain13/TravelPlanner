@@ -21,6 +21,8 @@ export interface Env {
   NAVITIME_RAPIDAPI_KEY?: string;
   /** Brave Search API key: web image search in the photo picker (like Google Images). */
   BRAVE_SEARCH_KEY?: string;
+  /** RapidAPI key subscribed to AeroDataBox: live flight status on travel days (off until set). */
+  AERODATABOX_KEY?: string;
 }
 
 export const BASE = "/travelplanner";

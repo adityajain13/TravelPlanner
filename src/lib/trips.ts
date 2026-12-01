@@ -154,6 +154,8 @@ export interface Reservation extends CostSplit {
   inboxId?: string;
   /** Imported notes put into the standard layout (1 = done; never retried). */
   notesTidy?: number;
+  /** Live flight status (filled in on travel days when a flight-status key is set). Local times "YYYY-MM-DDTHH:MM". */
+  live?: { status?: string; depTerminal?: string; depGate?: string; arrTerminal?: string; arrGate?: string; belt?: string; depAt?: string; arrAt?: string; checkedAt: number };
   createdAt: number;
 }
 

@@ -135,9 +135,13 @@ export function flightInstant(r: Reservation, which: "dep" | "arr") {
   const db = loaded;
   if (!db || r.type !== "flight") return undefined;
   const ends = flightAirports(r, db);
-  const date = which === "dep" ? r.startDate : (r.endDate ?? r.startDate);
+  // The live (revised) local time when the flight has one, so delays move it in the day's order
+  const live = which === "dep" ? r.live?.depAt : r.live?.arrAt;
+  const at = live && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(live) ? live : undefined;
+  const date = at ? at.slice(0, 10) : which === "dep" ? r.startDate : (r.endDate ?? r.startDate);
+  const time = at ? at.slice(11) : which === "dep" ? r.startTime : r.endTime;
   if (!ends || !date) return undefined;
-  return localToUtc(date, which === "dep" ? r.startTime : r.endTime, ends[which === "dep" ? 0 : 1]);
+  return localToUtc(date, time, ends[which === "dep" ? 0 : 1]);
 }
 
 /**

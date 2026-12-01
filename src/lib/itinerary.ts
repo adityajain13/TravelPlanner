@@ -80,6 +80,11 @@ function tripContext(state: TripState, airportDb: AirportDb | null) {
 type Ctx = ReturnType<typeof tripContext>;
 
 const timeOf = (t?: string) => (t && /^\d{1,2}:\d{2}/.test(t) ? t.padStart(5, "0") : undefined);
+/** A flight's departure or arrival clock time on `date`: the live (revised) one when it's on that same date, else the booked one. */
+const flightHm = (r: Reservation, which: "dep" | "arr", date?: string) => {
+  const live = which === "dep" ? r.live?.depAt : r.live?.arrAt;
+  return live && date && live.startsWith(`${date}T`) ? timeOf(live.slice(11)) : timeOf(which === "dep" ? r.startTime : r.endTime);
+};
 const ll = (p: { lat: number; lng: number }): [number, number] => [p.lng, p.lat];
 const samePoint = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) < 0.0005;
 
@@ -103,7 +108,7 @@ function dayFlights(ctx: Ctx, s: SectionInfo) {
   const pinned = s.items.filter((i) => i.kind === "place" && i.lat != null && i.lng != null);
   const d2 = (i: Item, a: Airport) => (i.lat! - a.lat) ** 2 + (i.lng! - a.lng) ** 2;
   if (landing && leaving && pinned.length && pinned.every((i) => d2(i, leaving.dep) < d2(i, landing.arr))) return { landing: undefined, leaving, landed: undefined };
-  return { landing, leaving, landed: landing ? timeOf(landing.r.endTime) : undefined };
+  return { landing, leaving, landed: landing ? flightHm(landing.r, "arr", s.date) : undefined };
 }
 type DayFlights = ReturnType<typeof dayFlights>;
 
@@ -114,7 +119,7 @@ function dayBookends(state: TripState, s: SectionInfo, f: DayFlights): { start?:
   const eh = stays.find((h) => h.startDate! <= s.date! && (h.endDate ?? h.startDate!) > s.date!);
   return {
     start: f.landing ? { name: `${f.landing.arr.name} (${f.landing.arr.code})`, kind: "airport", time: f.landed } : mh ? { name: mh.title, kind: "hotel" } : undefined,
-    end: f.leaving ? { name: `${f.leaving.dep.name} (${f.leaving.dep.code})`, kind: "airport", time: timeOf(f.leaving.r.startTime) } : eh ? { name: eh.title, kind: "hotel" } : undefined,
+    end: f.leaving ? { name: `${f.leaving.dep.name} (${f.leaving.dep.code})`, kind: "airport", time: flightHm(f.leaving.r, "dep", f.leaving.r.startDate) } : eh ? { name: eh.title, kind: "hotel" } : undefined,
   };
 }
 
@@ -136,7 +141,7 @@ type AddLeg = ReturnType<typeof legAdder>;
 function departureLeg(ctx: Ctx, s: SectionInfo, items: Item[], f: DayFlights, add: AddLeg) {
   const { leaving, landing } = f;
   if (!leaving || s.kind !== "day") return;
-  const depAt = timeOf(leaving.r.startTime);
+  const depAt = flightHm(leaving.r, "dep", leaving.r.startDate);
   const placed = items.filter((i) => i.kind === "place" && i.lat != null);
   const timed = placed.some((i) => stopTime(i));
   // Untimed stops on a day you fly out (and don't also land): the flight comes after them

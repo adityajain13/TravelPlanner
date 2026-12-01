@@ -255,8 +255,9 @@ const FIELD_LABEL: Record<string, string> = {
   chargedCurrency: "card amount",
   traveler: "traveller",
   cover: "cover photo",
+  live: "live status",
 };
-const INTERNAL = new Set(["order", "createdAt", "google", "located", "notesTidy", "inboxId", "osmId", "googlePlaceId", "fromAt", "toAt", "section"]);
+const INTERNAL = new Set(["order", "createdAt", "google", "located", "notesTidy", "inboxId", "osmId", "googlePlaceId", "fromAt", "toAt", "section", "live"]);
 
 const parseOrNull = (s: string | null) => (s === null ? null : (JSON.parse(s) as Record<string, any>));
 

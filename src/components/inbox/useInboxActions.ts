@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type * as Y from "yjs";
-import { addItem, daySection, matchTraveler, saveReservation, type Reservation, type TripState } from "../../lib/trips";
-import { bookingToItem, bookingToReservation, patchInbox, reservationTypeFor, type Booking, type InboxItem } from "../../lib/inbox";
+import { addItem, daySection, matchTraveler, removeReservation, saveReservation, type Reservation, type TripState } from "../../lib/trips";
+import { bookingToItem, bookingToReservation, patchInbox, reservationTypeFor, updatePatch, type Booking, type InboxItem } from "../../lib/inbox";
 import { formatShort } from "../../lib/dates";
 
 /** Where "Add" puts a booking that isn't a reservation: its day, else the trip's first list. */
@@ -41,6 +41,33 @@ export function useInboxActions(doc: Y.Doc, state: TripState, onDone: (id: strin
     }
   }
 
+  /** An email that changes a booking on the trip: the existing reservation gets only the changed fields. */
+  async function update(it: InboxItem, existing: Reservation, incoming?: Omit<Reservation, "id" | "createdAt">) {
+    setBusy(it.id);
+    try {
+      const next = incoming ?? (await bookingToReservation(it.booking, state.meta.center));
+      const patch = updatePatch(existing, next);
+      // Only the fields that matter here are written (the reservation's other fields stay as they are)
+      saveReservation(doc, { id: existing.id, createdAt: existing.createdAt, type: existing.type, title: existing.title, ...patch, inboxId: it.id }, { by: "email", label: "Update" });
+      await patchInbox(it.id, { status: "added" });
+      onDone(it.id);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /** A cancellation: the booking it names leaves the trip. */
+  async function cancel(it: InboxItem, existing: Reservation) {
+    setBusy(it.id);
+    try {
+      removeReservation(doc, existing.id, { by: "email", label: "Cancelled" });
+      await patchInbox(it.id, { status: "added" });
+      onDone(it.id);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function dismiss(it: InboxItem) {
     setBusy(it.id);
     await patchInbox(it.id, { status: "dismissed" }).catch(() => undefined);
@@ -63,5 +90,5 @@ export function useInboxActions(doc: Y.Doc, state: TripState, onDone: (id: strin
     onDone(id);
   };
 
-  return { busy, editing, setEditing, add, dismiss, edit, finishEdit };
+  return { busy, editing, setEditing, add, update, cancel, dismiss, edit, finishEdit };
 }

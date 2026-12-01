@@ -29,6 +29,7 @@ export interface Booking {
   traveler?: string; // passenger / guest name
   cost?: number; // total paid / due for this booking
   currency?: string; // ISO 4217
+  change?: "new" | "update" | "cancel"; // update/cancel: the email changes or cancels a booking already on the trip
 }
 
 interface TripRow {
@@ -69,6 +70,11 @@ const TOOL = {
             traveler: { type: "string", description: "Passenger or guest name this booking is for, as printed (e.g. \"Aditya Jain\"). One booking entry per passenger when the email lists several." },
             cost: { type: "number", description: "Price as a plain number (taxes and fees included), if shown anywhere in the email or attachments. When one price covers several legs or segments (connections, round trips), put it on the FIRST leg only and leave cost out of the others, unless per-leg prices are printed." },
             currency: { type: "string", description: "ISO 4217 code of cost, e.g. CAD, JPY, EUR. Infer from symbols and the booking site (¥ on a Japanese site = JPY)." },
+            change: {
+              type: "string",
+              enum: ["new", "update", "cancel"],
+              description: "update when the email changes an existing booking (new time, date, flight, seat, gate, room, pickup…) — e.g. schedule change, rebooking, modification; cancel when it cancels it; otherwise new.",
+            },
           },
           required: ["type", "title"],
         },
@@ -96,6 +102,7 @@ Trips:
 ${tripList}
 
 Pick the trip whose dates and destination fit the bookings (allow a few days either side for travel days). If none fits, use null.
+Set each booking's "change": "update" when the email changes or reschedules a booking that was already made (schedule change, rebooking, new time or flight), "cancel" when it cancels one, otherwise "new".
 Include each booking's total price (cost + currency) when it appears in the email or any attached PDF (receipts, e-tickets, invoices).
 Passengers and guests: one booking entry per person. If a flight, train or bus lists two passengers, return two entries with the same trip details, each with exactly one name in "traveler" (never "A, B" or "A and B" in one entry); that person's seat, ticket number, baggage and loyalty number go in their own entry. Price: when the email shows a per-person price (e.g. "$1,069.08 each"), put that on every person's entry, never the group total; only when there is just one total for the group, put it on the first person's entry and leave the others without a cost.
 

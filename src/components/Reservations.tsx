@@ -21,6 +21,7 @@ import { removeFromEmail, removeReservation, saveReservation, sortReservations, 
 import { locateBooking } from "../lib/locate";
 import { formatMoney } from "../lib/fx";
 import { inputCls } from "./NewTripDialog";
+import { LiveLine } from "./LiveFlight";
 
 export const RES_ICON: Record<ReservationType, React.ReactNode> = {
   flight: <Plane className="size-4" />,
@@ -204,6 +205,7 @@ function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, o
                 {r.type === "car" && r.to && <p className="text-[13px] text-muted">{r.to}</p>}
               </div>
             )}
+            {r.type === "flight" && <LiveLine r={r} className="text-[14px]" />}
           </div>
         ) : (
           (r.startDate || r.endDate) && (
