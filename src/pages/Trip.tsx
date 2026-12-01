@@ -1050,7 +1050,7 @@ export function TripPage() {
                 />
               )}
               {tab === "budget" && (
-                <BudgetPanel doc={doc} state={state} readOnly={readOnly} />
+                <BudgetPanel doc={doc} state={state} readOnly={readOnly} tripId={id} />
               )}
             </div>
           </>
@@ -1104,7 +1104,7 @@ export function TripPage() {
                 />
               )}
               {tab === "budget" && (
-                <BudgetPanel doc={doc} state={state} readOnly={readOnly} />
+                <BudgetPanel doc={doc} state={state} readOnly={readOnly} tripId={id} />
               )}
               {tab === "plan" && (
                 <>

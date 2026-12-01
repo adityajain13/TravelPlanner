@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ReceiptButton, ReceiptFlow } from "./ReceiptFlow";
 import { Menu } from "./Menu";
 import { askConfirm } from "./ConfirmDialog";
@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
 import type * as Y from "yjs";
 import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
-import { removeExpense, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState } from "../lib/trips";
+import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
 import { budgetLines, CATEGORIES, CATEGORY_LABEL, settleUp, totals, travelersOf, type Line } from "../lib/budget";
@@ -46,7 +46,7 @@ export const CAT_ICON: Record<ExpenseCategory, React.ReactNode> = {
   other: <Receipt />,
 };
 
-export function BudgetPanel({ doc, state, readOnly }: { doc: Y.Doc; state: TripState; readOnly: boolean }) {
+export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; state: TripState; readOnly: boolean; tripId?: string }) {
   const currency = state.meta.currency ?? "CAD";
   const fx = useConverter(currency);
   const travelers = travelersOf(state);
@@ -61,7 +61,7 @@ export function BudgetPanel({ doc, state, readOnly }: { doc: Y.Doc; state: TripS
 
       <BudgetCharts lines={lines} state={state} currency={currency} />
 
-      <TravelersAndSettle doc={doc} readOnly={readOnly} travelers={travelers} lines={lines} currency={currency} />
+      <TravelersAndSettle doc={doc} readOnly={readOnly} travelers={travelers} lines={lines} currency={currency} tripId={tripId} />
 
       <ReceiptsSection doc={doc} state={state} readOnly={readOnly} lines={lines} travelers={travelers} currency={currency} />
 
@@ -150,26 +150,79 @@ function BudgetSummary({
   );
 }
 
-/** Who's splitting the costs, and what each person owes the others. */
-function TravelersAndSettle({ doc, readOnly, travelers, lines, currency }: { doc: Y.Doc; readOnly: boolean; travelers: string[]; lines: Line[]; currency: string }) {
+/** Who's splitting the costs, and what each person owes the others. Tap a name to rename them everywhere on the trip. */
+function TravelersAndSettle({ doc, readOnly, travelers, lines, currency, tripId }: { doc: Y.Doc; readOnly: boolean; travelers: string[]; lines: Line[]; currency: string; tripId?: string }) {
   const [newTraveler, setNewTraveler] = useState("");
+  // The name being renamed: `to` is what's typed; `taken` = that name is already on the trip
+  const [renaming, setRenaming] = useState<{ from: string; to: string; taken: boolean } | null>(null);
+  // Set once a rename is saved or cancelled, so the blur that follows the Enter/Escape doesn't act again
+  const settled = useRef(false);
   const settle = useMemo(() => settleUp(lines, travelers), [lines, travelers]);
+
+  const startRename = (from: string) => {
+    settled.current = false;
+    setRenaming({ from, to: from, taken: false });
+  };
+  const finish = () => {
+    settled.current = true;
+    setRenaming(null);
+  };
+  const save = () => {
+    if (!renaming || settled.current) return;
+    const to = renaming.to.trim();
+    if (!to || to === renaming.from) return finish();
+    if (travelers.includes(to)) return setRenaming({ ...renaming, taken: true });
+    if (renameTraveler(doc, renaming.from, to, ME, tripId)) finish();
+    else setRenaming({ ...renaming, taken: true });
+  };
+
   return (
     <section>
       <h3 className="mb-2 flex items-center gap-2 font-display text-lg">
         <Users className="size-4 text-muted" /> Splitting with
       </h3>
       <div className="flex flex-wrap items-center gap-2">
-        {travelers.map((t, i) => (
-          <span key={t} className="flex items-center gap-1 rounded-full bg-surface-2 px-3 py-1 text-sm">
-            {t}
-            {!readOnly && travelers.length > 1 && i > 0 && (
-              <button onClick={() => updateMeta(doc, { travelers: travelers.filter((x) => x !== t) })} className="text-muted hover:text-danger" aria-label={`Remove ${t}`}>
-                <X className="size-3.5" />
-              </button>
-            )}
-          </span>
-        ))}
+        {travelers.map((t, i) =>
+          renaming?.from === t ? (
+            <input
+              key={t}
+              autoFocus
+              aria-label={`Rename ${t}`}
+              aria-invalid={renaming.taken || undefined}
+              value={renaming.to}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setRenaming({ ...renaming, to: e.target.value, taken: false })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  save();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  finish();
+                }
+              }}
+              onBlur={save}
+              style={{ width: `${Math.max(6, renaming.to.length + 2)}ch` }}
+              className={`rounded-full bg-surface-2 px-3 py-1 text-sm outline-none ring-1 ${renaming.taken ? "ring-danger" : "ring-accent"}`}
+            />
+          ) : (
+            <span key={t} className="group flex items-center gap-1 rounded-full bg-surface-2 px-3 py-1 text-sm">
+              {readOnly ? (
+                t
+              ) : (
+                <button type="button" onClick={() => startRename(t)} title="Rename" aria-label={`Rename ${t}`} className="flex items-center gap-1.5 outline-none">
+                  {t}
+                  <Pencil className="size-3 text-muted opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" />
+                </button>
+              )}
+              {!readOnly && travelers.length > 1 && i > 0 && (
+                <button onClick={() => updateMeta(doc, { travelers: travelers.filter((x) => x !== t) })} className="text-muted hover:text-danger" aria-label={`Remove ${t}`}>
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </span>
+          ),
+        )}
         {!readOnly && (
           <form
             onSubmit={(e) => {

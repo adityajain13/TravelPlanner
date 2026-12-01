@@ -779,6 +779,80 @@ export function updateMeta(doc: Y.Doc, patch: Partial<TripMeta>, origin: EditOri
   );
 }
 
+/* ---- Renaming a trip person: everything that names them follows, in one undoable change ---- */
+
+type Rec = Record<string, any>;
+/** Record fields holding one person's name */
+const NAME_FIELDS = ["traveler", "costPaidBy", "paidBy", "addedBy", "removedBy"] as const;
+/** Record fields holding a list of names */
+const NAME_LIST_FIELDS = ["who", "costSplit", "splitWith", "votes"] as const;
+/** Record fields holding an object keyed by name */
+const NAME_KEYED_FIELDS = ["shares", "interest"] as const;
+const RECORD_MAPS = ["items", "reservations", "expenses", "drafts"] as const;
+
+/**
+ * Rename a trip person (`from` → `to`) everywhere the trip names them: the people list, booking
+ * aliases, stops (who / ride / cost payer and split), bookings, expenses (payer, split, uneven
+ * shares, receipt lines) and idea answers. Returns false when nothing can change: empty or unchanged
+ * name, a name already on the trip, or `from` not on the trip. `tripId` also renames this device's
+ * saved "me" and viewing person for the trip.
+ */
+export function renameTraveler(doc: Y.Doc, from: string, to: string, origin: EditOrigin = ME, tripId?: string): boolean {
+  const next = to.trim();
+  const meta = doc.getMap("meta");
+  if (readOnly.has(doc) || !next || next === from) return false;
+  const people = (meta.get("travelers") as string[] | undefined) ?? [];
+  // A trip with no people list has one person, the one shown (see travelersOf)
+  const list = people.length ? people : [from];
+  if (!list.includes(from) || list.includes(next)) return false;
+
+  const rn = (s: string) => (s === from ? next : s);
+  const uniq = (xs: string[]) => [...new Set(xs.map(rn))];
+  const renameRecord = (rec: Rec): Rec => {
+    const out: Rec = { ...rec };
+    for (const k of NAME_FIELDS) if (out[k] === from) out[k] = next;
+    for (const k of NAME_LIST_FIELDS) if (Array.isArray(out[k])) out[k] = uniq(out[k]);
+    if (out.ride?.by === from) out.ride = { ...out.ride, by: next };
+    for (const k of NAME_KEYED_FIELDS) if (out[k] && typeof out[k] === "object") out[k] = Object.fromEntries(Object.entries(out[k]).map(([p, v]) => [rn(p), v]));
+    if (Array.isArray(out.receipt?.items)) out.receipt = { ...out.receipt, items: out.receipt.items.map((it: Rec) => (Array.isArray(it.who) ? { ...it, who: uniq(it.who) } : it)) };
+    return out;
+  };
+
+  edit(doc, () => {
+    meta.set("travelers", people.length ? people.map(rn) : [next]);
+    const aliases = meta.get("travelerAliases") as Record<string, string> | undefined;
+    if (aliases && Object.values(aliases).includes(from)) meta.set("travelerAliases", Object.fromEntries(Object.entries(aliases).map(([k, v]) => [k, rn(v)])));
+    for (const name of RECORD_MAPS) {
+      doc.getMap<Y.Map<unknown>>(name).forEach((m) => {
+        const before = m.toJSON() as Rec;
+        const after = renameRecord(before);
+        // Only fields that actually changed are written
+        for (const k of Object.keys(after)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) m.set(k, after[k]);
+      });
+    }
+  }, origin);
+
+  if (tripId) renameStoredPerson(tripId, from, next);
+  return true;
+}
+
+/** This device's saved "me" and viewing person for a trip, if they were the renamed person. */
+function renameStoredPerson(tripId: string, from: string, to: string) {
+  for (const key of [`tp-viewing-${tripId}`, `tp-me-${tripId}`]) {
+    try {
+      if (localStorage.getItem(key) === from) localStorage.setItem(key, to);
+    } catch {
+      /* private mode: the stored person just falls back to the first on the trip */
+    }
+  }
+  // useMe (lib/protoTripLayout) re-reads the stored "me" on this event
+  try {
+    window.dispatchEvent(new Event("tp-me"));
+  } catch {
+    /* no window (tests) */
+  }
+}
+
 export function renameList(doc: Y.Doc, listId: string, title: string) {
   const l = doc.getMap<Y.Map<unknown>>("lists").get(listId);
   if (l) edit(doc, () => l.set("title", title));
