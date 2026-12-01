@@ -10,6 +10,7 @@ import { handlePhotos } from "./photos";
 import { handleMapsLink } from "./mapsLink";
 import { handleRoutes } from "./routes";
 import { archiveOldTrips } from "./archive";
+import { autoSnapshots } from "./snapshots";
 import { API, BASE, error, type Env } from "./util";
 
 export { TripRoom } from "./room";
@@ -53,8 +54,8 @@ export default {
     await handleEmail(message, env);
   },
 
-  // Daily cron (wrangler.jsonc triggers): move year-old trips' emails and receipt photos to R2
+  // Daily cron (wrangler.jsonc triggers): move year-old trips' emails and receipt photos to R2; take the time-lapse snapshots
   async scheduled(_controller, env, ctx) {
-    ctx.waitUntil(archiveOldTrips(env));
+    ctx.waitUntil(Promise.all([archiveOldTrips(env), autoSnapshots(env)]));
   },
 } satisfies ExportedHandler<Env>;

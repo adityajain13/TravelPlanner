@@ -7,6 +7,7 @@ import type { Env } from "./util";
 import type { Role } from "./trips";
 import { applyOp, snapshot, type Item, type Op, type Snapshot } from "./tripOps";
 import { watchHistory } from "../src/lib/history";
+import { takeSnapshot, type SnapshotKind } from "../src/lib/snapshots";
 
 /*
  * One Durable Object per trip. Speaks the y-websocket protocol (0 = sync, 1 = awareness),
@@ -135,6 +136,11 @@ export class TripRoom extends DurableObject<Env> {
   /** Pokes every open copy of the trip (e.g. "inbox": new forwarded bookings to review). Not part of the trip's data or history. */
   async signal(name: string) {
     this.doc.transact(() => this.doc.getMap("signals").set(name, Date.now()), "signal");
+  }
+
+  /** Takes the trip's "before" or "after" plan snapshot if there isn't one yet (automatic ones never replace). */
+  async snapshot(kind: SnapshotKind): Promise<boolean> {
+    return takeSnapshot(this.doc, kind, false);
   }
 
   /** Runs an edit as origin "claude"; connected app clients receive it live like any other change. */

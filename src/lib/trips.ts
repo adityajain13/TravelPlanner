@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { db } from "./db";
 import { daysBetween } from "./dates";
 import { applyRevert, watchHistory, type HistoryEntry } from "./history";
+import { storeSnapshot, takeSnapshot, type SnapshotKind, type TripSnapshot } from "./snapshots";
 import type { TripStatus } from "./tripStatus";
 
 /*
@@ -342,6 +343,18 @@ export function edit(doc: Y.Doc, fn: () => void, origin: EditOrigin = ME) {
 /** Put the records back to before these history entries; logged as a "Revert" and undoable. */
 export function revertHistory(doc: Y.Doc, entries: HistoryEntry[]) {
   edit(doc, () => applyRevert(doc, entries), REVERT);
+}
+
+/** Takes a plan snapshot for the time-lapse (see ./snapshots). Not a plan edit, so no history entry; read-only trips refuse it. */
+export function snapshotTrip(doc: Y.Doc, kind: SnapshotKind, manual: boolean): boolean {
+  if (readOnly.has(doc)) return false;
+  return takeSnapshot(doc, kind, manual);
+}
+
+/** Stores a snapshot built elsewhere (e.g. reconstructed from history); read-only trips refuse it. */
+export function saveTripSnapshot(doc: Y.Doc, snap: TripSnapshot): boolean {
+  if (readOnly.has(doc)) return false;
+  return storeSnapshot(doc, snap);
 }
 
 export async function createTrip(meta: TripMeta): Promise<string> {

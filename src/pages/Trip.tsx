@@ -54,6 +54,7 @@ import { BudgetPanel } from "../components/Budget";
 import { OverviewButton } from "../components/overview/OverviewButton";
 import { OverviewScreen } from "../components/overview/OverviewScreen";
 import { OverviewContent } from "../components/overview/OverviewContent";
+import { TimeLapse } from "../components/timelapse/TimeLapse";
 import { localISO, overviewOf, type OverviewTarget } from "../lib/overview";
 import type { Tab } from "../components/Contents";
 import type { SectionTarget } from "../components/SectionPicker";
@@ -112,7 +113,8 @@ import {
   setInterest,
   votesOf,
 } from "../lib/protoIdeas";
-import { samePlace } from "../lib/trips";
+import { samePlace, saveTripSnapshot, snapshotTrip } from "../lib/trips";
+import { readSnapshots, snapshotFromHistory } from "../lib/snapshots";
 import type { PlaceResult } from "../lib/photon";
 import { TripLevel } from "../components/trip/proto/TripLevel";
 import { IdeasShelf, type Idea } from "../components/trip/proto/IdeasShelf";
@@ -173,6 +175,7 @@ export function TripPage() {
     zoom: number;
   } | null>(null);
   const [showOverview, setShowOverview] = useState(false);
+  const [showTimeLapse, setShowTimeLapse] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
   const fx = useConverter(state?.meta.currency ?? "CAD");
   const [editingRes, setEditingRes] = useState<Partial<Reservation> | null>(
@@ -258,6 +261,23 @@ export function TripPage() {
     const t = setTimeout(() => setWaited(true), 8000);
     return () => clearTimeout(t);
   }, [id]);
+  // Time-lapse snapshots. The worker takes them daily; this fills in what it missed, once the doc is
+  // synced (so a stale local copy can't stand in for the saved plan).
+  const tripStart = state?.meta.startDate;
+  const tripEnd = state?.meta.endDate;
+  useEffect(() => {
+    if (!doc || !synced || readOnly || !tripStart || !tripEnd) return;
+    const today = todayISO();
+    const snaps = readSnapshots(doc);
+    if (!snaps.before && today >= tripStart)
+      saveTripSnapshot(doc, snapshotFromHistory(doc, new Date(`${tripStart}T00:00`).getTime(), "before"));
+    if (!snaps.after && today > tripEnd) snapshotTrip(doc, "after", false);
+  }, [doc, synced, readOnly, tripStart, tripEnd]);
+  const hasBefore = !!doc && !!readSnapshots(doc).before;
+  const openTimeLapse = () => {
+    setShowOverview(false);
+    setShowTimeLapse(true);
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -803,9 +823,11 @@ export function TripPage() {
               today={today}
               readOnly={!!readOnly}
               onGo={onTravelOverviewGo}
+              onTimeLapse={hasBefore ? openTimeLapse : undefined}
             />
           </OverviewScreen>
         )}
+        {showTimeLapse && doc && <TimeLapse doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} />}
       </>
     );
 
@@ -1362,9 +1384,11 @@ export function TripPage() {
             today={today}
             readOnly={!!readOnly}
             onGo={onOverviewGo}
+            onTimeLapse={hasBefore ? openTimeLapse : undefined}
           />
         </OverviewScreen>
       )}
+      {showTimeLapse && doc && <TimeLapse doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} />}
       {showHistory && (
         <HistoryDialog
           doc={doc}

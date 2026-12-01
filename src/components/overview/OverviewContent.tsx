@@ -8,6 +8,7 @@ import { LookAtCard } from "./LookAtCard";
 import { BudgetCard } from "./BudgetCard";
 import { DaysGrid } from "./DaysGrid";
 import { QuickLinks } from "./QuickLinks";
+import { TimeLapseCard } from "./TimeLapseCard";
 
 export interface OverviewContentProps {
   state: TripState;
@@ -19,10 +20,12 @@ export interface OverviewContentProps {
   today: string;
   readOnly: boolean;
   onGo: (t: OverviewTarget) => void;
+  /** Opens the time-lapse; omitted until there is a plan saved from before the trip. */
+  onTimeLapse?: () => void;
 }
 
 /** The overview's body. Kept separate from the portal so it can be rendered on the server. */
-export function OverviewContent({ state, sections, legs, lines, spent, today, readOnly, onGo }: OverviewContentProps) {
+export function OverviewContent({ state, sections, legs, lines, spent, today, readOnly, onGo, onTimeLapse }: OverviewContentProps) {
   const { meta } = state;
   const o = overviewOf(state, sections, today);
   const { pct, trendingOver } = budgetPace(meta.budget, spent, o.phase, o.dayIdx, o.dayCount);
@@ -36,6 +39,7 @@ export function OverviewContent({ state, sections, legs, lines, spent, today, re
         <div className="contents lg:flex lg:flex-col lg:gap-5">
           <LookAtCard look={o.look} readyCount={o.readyCount} readOnly={readOnly} onGo={onGo} />
           <QuickLinks reservations={state.reservations} onGo={onGo} />
+          {onTimeLapse && <TimeLapseCard onOpen={onTimeLapse} />}
         </div>
         <div className="contents lg:flex lg:flex-col lg:gap-5 lg:self-stretch">
           <BudgetCard budget={meta.budget} spent={spent} currency={currency} pct={pct} trendingOver={trendingOver} series={series} onGo={onGo} />
