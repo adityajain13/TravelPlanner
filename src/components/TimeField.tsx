@@ -363,8 +363,8 @@ function RangeFooter({ showClear, onClear, onSave }: { showClear: boolean; onCle
   );
 }
 
-/** Durations offered in the list: every 15 minutes up to 12 h. */
-const STAY_SLOTS = Array.from({ length: 48 }, (_, i) => (i + 1) * 15);
+/** Durations offered in the list: 5 and 10 min for quick stops, then every 15 minutes up to 12 h. */
+const STAY_SLOTS = [5, 10, ...Array.from({ length: 48 }, (_, i) => (i + 1) * 15)];
 
 /** "How long will you be here": the same look as the time picker — type one, or pick from the list. */
 export function StayField({ value, isDefault, onChange, disabled, className = "", children }: { value: number; isDefault?: boolean; onChange: (min: number | undefined) => void; disabled?: boolean; className?: string; children?: React.ReactNode }) {
@@ -378,7 +378,8 @@ export function StayField({ value, isDefault, onChange, disabled, className = ""
     setText("");
     setBad(false);
     // Open on the current length, in the second row (one shorter option stays visible above it)
-    const idx = Math.max(0, Math.min(STAY_SLOTS.length - 1, Math.ceil(value / 15) - 1));
+    const at = STAY_SLOTS.findIndex((m) => m >= value);
+    const idx = at < 0 ? STAY_SLOTS.length - 1 : at;
     requestAnimationFrame(() => {
       const el = list.current?.children[idx] as HTMLElement | undefined;
       if (el && list.current) list.current.scrollTop += el.getBoundingClientRect().top - list.current.getBoundingClientRect().top - el.clientHeight - 4;

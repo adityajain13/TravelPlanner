@@ -141,7 +141,7 @@ export function fixedBlocks(reservations: Reservation[], date: string): FixedBlo
     .sort((a, b) => a.start - b.start);
 }
 
-export const STAY_OPTIONS = [15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
+export const STAY_OPTIONS = [5, 10, 15, 30, 45, 60, 90, 120, 150, 180, 240, 300, 360, 480];
 
 export function fmtStay(min: number) {
   const h = Math.floor(min / 60);
