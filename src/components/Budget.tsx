@@ -7,11 +7,11 @@ import { BudgetCharts, CsvButton, exportBudgetCsv } from "./BudgetCharts";
 import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
 import type * as Y from "yjs";
-import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronDown, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
 import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
-import { budgetLines, CATEGORIES, CATEGORY_LABEL, settleUp, totals, travelersOf, type Line } from "../lib/budget";
+import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, settleUp, totals, travelersOf, type Line } from "../lib/budget";
 import { formatShort, todayISO } from "../lib/dates";
 
 export const CAT_COLOR: Record<ExpenseCategory, string> = {
@@ -158,6 +158,8 @@ function TravelersAndSettle({ doc, readOnly, travelers, lines, currency, tripId 
   // Set once a rename is saved or cancelled, so the blur that follows the Enter/Escape doesn't act again
   const settled = useRef(false);
   const settle = useMemo(() => settleUp(lines, travelers), [lines, travelers]);
+  // The transfer whose reasons are showing ("from>to")
+  const [openKey, setOpenKey] = useState<string | null>(null);
 
   const startRename = (from: string) => {
     settled.current = false;
@@ -242,17 +244,69 @@ function TravelersAndSettle({ doc, readOnly, travelers, lines, currency, tripId 
             <p className="text-muted">All square.</p>
           ) : (
             <ul className="space-y-1">
-              {settle.transfers.map((t, i) => (
-                <li key={i} className="flex items-center gap-2">
-                  {t.from} <ArrowRight className="size-3.5 text-muted" /> {t.to}
-                  <span className="ml-auto font-semibold tabular-nums">{formatMoney(t.amount, currency)}</span>
-                </li>
-              ))}
+              {settle.transfers.map((t) => {
+                const key = `${t.from}>${t.to}`;
+                const open = openKey === key;
+                return (
+                  <li key={key}>
+                    <button type="button" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)} className="flex w-full items-center gap-2 py-0.5 text-left">
+                      <span className="min-w-0">
+                        {t.from} <ArrowRight className="inline size-3.5 text-muted" /> {t.to}
+                      </span>
+                      <span className="ml-auto font-semibold whitespace-nowrap tabular-nums">{formatMoney(t.amount, currency)}</span>
+                      <ChevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+                    </button>
+                    {open && <TransferLedger from={t.from} to={t.to} amount={t.amount} lines={lines} currency={currency} />}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
       )}
     </section>
+  );
+}
+
+/** Why `from` owes `to`: each shared cost between the two, and what's evened out through other people. */
+function TransferLedger({ from, to, amount, lines, currency }: { from: string; to: string; amount: number; lines: Line[]; currency: string }) {
+  const ledger = useMemo(() => ledgerBetween(lines, from, to), [lines, from, to]);
+  const via = amount - ledger.direct;
+  const signed = (n: number) => `${n < 0 ? "−" : "+"}${formatMoney(Math.abs(n), currency)}`;
+  return (
+    <div className="mt-1.5 mb-2 ml-1 border-l border-line pl-3 text-[13px]">
+      {ledger.rows.length === 0 ? (
+        <p className="text-muted">No shared costs paid directly between them.</p>
+      ) : (
+        <ul className="space-y-2">
+          {ledger.rows.map((r, i) => {
+            const payer = r.paidBy;
+            const sharer = r.amount > 0 ? from : to;
+            return (
+              <li key={`${r.line.id}:${i}`} className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{r.title}</p>
+                  <p className="text-[12px] text-muted">
+                    {payer} paid · {sharer}'s share
+                  </p>
+                  {r.items && (
+                    <p className="mt-0.5 text-[12px] text-muted">
+                      {r.items.map((it) => `${it.name} · ${formatMoney(it.amount, currency)}`).join("  ·  ")}
+                    </p>
+                  )}
+                </div>
+                <span className={`shrink-0 whitespace-nowrap tabular-nums ${r.amount < 0 ? "text-muted" : ""}`}>{signed(r.amount)}</span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-2 font-semibold">
+        <span>Total between them</span>
+        <span className="whitespace-nowrap tabular-nums">{ledger.direct < 0 ? "−" : ""}{formatMoney(Math.abs(ledger.direct), currency)}</span>
+      </div>
+      {Math.abs(via) > 0.5 && <p className="mt-1 text-[12px] text-muted">Evened out through other people: {signed(via)}</p>}
+    </div>
   );
 }
 

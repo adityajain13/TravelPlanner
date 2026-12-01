@@ -1,4 +1,5 @@
 import type { CostSplit, Expense, ExpenseCategory, Item, Reservation, ReservationType, TripState } from "./trips";
+import { lineCosts } from "./receipt";
 
 export const CATEGORIES: ExpenseCategory[] = ["flights", "lodging", "car", "transit", "food", "drinks", "sightseeing", "activities", "shopping", "gas", "groceries", "other"];
 
@@ -200,6 +201,53 @@ export function shareOf(l: Line, t: string): number {
     return sum ? (l.converted * (l.shares[t] ?? 0)) / sum : 0;
   }
   return l.splitWith.includes(t) ? l.converted / l.splitWith.length : 0;
+}
+
+export interface LedgerRow {
+  line: Line;
+  title: string;
+  date?: string;
+  paidBy: string;
+  /** + = the debtor owes the creditor this much, − = the creditor owes the debtor. */
+  amount: number;
+  /** The unsigned part of the line that belongs to whoever isn't the payer. */
+  share: number;
+  /** Receipt split by item: that person's items, in trip currency, adding up to `share`. */
+  items?: { name: string; amount: number }[];
+}
+
+/** One person's items on a by-item receipt, scaled so they add up to their share (tax and tip included). */
+function itemsOf(l: Line, who: string, share: number): { name: string; amount: number }[] | undefined {
+  const e = l.expense;
+  if (!l.shares || !e?.receipt?.items?.length) return undefined;
+  const costs = lineCosts(e.receipt, e.amount); // same spread that sharesByItem used for `shares`
+  const raw = e.receipt.items.map((it, k) => (it.who?.includes(who) ? costs[k] / it.who.length : 0));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  if (!sum) return undefined;
+  return e.receipt.items.flatMap((it, k) => (raw[k] > 0 ? [{ name: it.name, amount: (share * raw[k]) / sum }] : []));
+}
+
+/** Every line that moves money between two people, with how much each one is. */
+export function ledgerBetween(lines: Line[], debtor: string, creditor: string) {
+  const rows: LedgerRow[] = [];
+  for (const l of lines) {
+    if (l.converted == null || l.splitWith.length === 0) continue;
+    let amount: number;
+    let owner: string;
+    if (l.paidBy === creditor && l.splitWith.includes(debtor)) {
+      owner = debtor;
+      amount = shareOf(l, debtor);
+    } else if (l.paidBy === debtor && l.splitWith.includes(creditor)) {
+      owner = creditor;
+      amount = -shareOf(l, creditor);
+    } else continue;
+    if (Math.abs(amount) < 0.005) continue;
+    const share = Math.abs(amount);
+    rows.push({ line: l, title: l.title, date: l.date, paidBy: l.paidBy, amount, share, items: itemsOf(l, owner, share) });
+  }
+  rows.sort((a, b) => (a.date ?? "9999-99-99").localeCompare(b.date ?? "9999-99-99") || a.title.localeCompare(b.title));
+  const direct = rows.reduce((sum, r) => sum + r.amount, 0);
+  return { rows, direct };
 }
 
 /** Net balance per traveler (+ = is owed) and the fewest transfers to settle up. */
