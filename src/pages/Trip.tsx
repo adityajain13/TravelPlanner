@@ -116,6 +116,8 @@ import type { PlaceResult } from "../lib/photon";
 import { TripLevel } from "../components/trip/proto/TripLevel";
 import { IdeasShelf, type Idea } from "../components/trip/proto/IdeasShelf";
 import { isPrep } from "../components/trip/proto/kinds";
+import { PlanTimesContext } from "../components/ReceiptFlow";
+import type { PlanTimes } from "../lib/receiptStop";
 
 const LOADING = "loading" as const;
 
@@ -272,6 +274,12 @@ export function TripPage() {
   const { view, flights, legResults, routes, legsBySection, timed } =
     useItinerary(state, { focus, dayDraft, autoOn, viewing });
 
+  // The times the plan shows (auto times included), for a receipt's stop to slot in by time
+  const planTimes = useMemo(() => {
+    const m: PlanTimes = new Map();
+    for (const s of timed?.sections ?? []) for (const it of s.items) m.set(it.id, { start: it.startTime, end: it.endTime });
+    return m;
+  }, [timed]);
   // Background fix-ups (pins, photos, notes, old imports)
   useTripUpkeep({ doc, state, readOnly, lite, auth });
 
@@ -1136,6 +1144,7 @@ export function TripPage() {
     );
 
   return (
+    <PlanTimesContext.Provider value={planTimes}>
     <div className="flex h-full flex-col md:flex-row">
       {/* PROTOTYPE (proto/trip-focus): variant B puts a trip bar over the rail, plan pane and ideas shelf */}
       {layoutB ? (
@@ -1431,5 +1440,6 @@ export function TripPage() {
         </div>
       )}
     </div>
+    </PlanTimesContext.Provider>
   );
 }

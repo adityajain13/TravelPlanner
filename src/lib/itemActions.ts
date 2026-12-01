@@ -16,9 +16,13 @@ export function addSection(doc: Y.Doc, title: string) {
     addItem(doc, listSection(id), { kind: "checklist", name: "Packing", checks: PACKING.map((text) => ({ id: nanoid(6), text })) });
 }
 
+/** A place to add as a stop. Without coordinates it's a stop with no pin (a name only). */
+export type NewPlace = Partial<Omit<PlaceResult, "name" | "osmId" | "lat" | "lng">> & Pick<PlaceResult, "name"> & { osmId?: string; lat?: number; lng?: number };
+
 /** A place picked in the add box: a new stop in the section, with its photo and details looked up. */
-export function addPlace(doc: Y.Doc, sectionKey: string, p: PlaceResult, index: number | undefined, ctx: { destination?: string; near?: [number, number] }): string {
+export function addPlace(doc: Y.Doc, sectionKey: string, p: NewPlace, index: number | undefined, ctx: { destination?: string; near?: [number, number] }): string {
   const newId = addItem(doc, sectionKey, { kind: "place", name: p.name, address: p.address || undefined, category: p.category || undefined, lat: p.lat, lng: p.lng, osmId: p.osmId, googlePlaceId: p.googlePlaceId }, undefined, index);
+  const pinned = p.lat != null && p.lng != null;
   // Already on the trip elsewhere with a photo: reuse that photo
   const all = readTrip(doc).items;
   const added = all.find((x) => x.id === newId);
@@ -37,8 +41,8 @@ export function addPlace(doc: Y.Doc, sectionKey: string, p: PlaceResult, index: 
       })
       .catch(() => undefined);
   // Give it a photo straight away (Wikipedia match, else Unsplash)
-  if (navigator.onLine && !p.googlePlaceId && !GENERIC_PLACE.test(p.name.trim()))
-    firstPhoto(p.name, [p.lng, p.lat], ctx.destination)
+  if (pinned && navigator.onLine && !p.googlePlaceId && !GENERIC_PLACE.test(p.name.trim()))
+    firstPhoto(p.name, [p.lng!, p.lat!], ctx.destination)
       .then((image) => image && !readTrip(doc).items.find((x) => x.id === newId)?.image && updateItem(doc, newId, { image }))
       .catch(() => undefined);
   // From a Google Maps link without a Google match yet: link its place ID so Google details work straight away
@@ -46,7 +50,7 @@ export function addPlace(doc: Y.Doc, sectionKey: string, p: PlaceResult, index: 
     findPlaceId({ name: p.name, lat: p.lat, lng: p.lng })
       .then((googlePlaceId) => googlePlaceId && updateItem(doc, newId, { googlePlaceId }))
       .catch(() => undefined);
-  if (!ctx.near) updateMeta(doc, { center: [p.lng, p.lat] });
+  if (pinned && !ctx.near) updateMeta(doc, { center: [p.lng!, p.lat!] });
   return newId;
 }
 

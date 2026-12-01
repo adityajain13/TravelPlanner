@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, Camera, Check, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
+import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
 import { saveExpense, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type TripState } from "../lib/trips";
 import { travelersOf } from "../lib/budget";
@@ -10,7 +10,11 @@ import { lineCosts, matchStop, parseReceipt, photoToJpeg, sharesByItem, uploadRe
 import { CurrencySelect } from "./CurrencySelect";
 import { DateField } from "./DatePicker";
 import { Menu } from "./Menu";
-import { formatShort } from "../lib/dates";
+import { daysBetween, formatShort, todayISO } from "../lib/dates";
+import { addPlace, type NewPlace } from "../lib/itemActions";
+import { autocomplete, GOOGLE_KEY } from "../lib/google";
+import { placeFromSuggestion } from "../lib/gmaps";
+import { bestIndex, clockOf, type PlanTimes } from "../lib/receiptStop";
 
 const CATS: { key: ExpenseCategory; label: string }[] = [
   { key: "food", label: "Food" },
@@ -39,7 +43,8 @@ interface Props {
   onClose: () => void;
 }
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+/** The times the plan shows, by item id (provided by the trip page; empty elsewhere). */
+export const PlanTimesContext = createContext<PlanTimes>(new Map());
 
 /** The pill chip for a choice: filled with the accent when on. */
 const chip = (on: boolean) => `rounded-full px-3.5 py-2 text-[14px] font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`;
@@ -70,6 +75,17 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const { id: tripId } = useParams();
   const photo = useRef<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // The time printed on the receipt (the photo's time and "now" are fallbacks, see receiptClock)
+  const [printedTime, setPrintedTime] = useState<string>();
+  const receiptTime = useMemo(() => receiptClock(printedTime, file, date), [printedTime, file, date]);
+  // Add a stop for the receipt to the day's plan (on by default), and the place looked up for it
+  const [addToPlan, setAddToPlan] = useState(!expense); // new receipts only: editing an old one shouldn't add stops
+  const [found, setFound] = useState<{
+    key: string;
+    place: NewPlace;
+    near?: [number, number];
+  } | null>(null);
+  const planTimes = useContext(PlanTimesContext);
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -90,6 +106,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
         setTotal(parsedTotal);
         if (out.currency) setCur(out.currency.toUpperCase());
         if (out.date) setDate(out.date);
+        setPrintedTime(clockOf(out.time));
         if (out.category) setCat(out.category);
         // From Budget: find the stop it belongs to
         if (!stop) setItemId(matchStop(out.merchant, out.date ?? date, state.items)?.id);
@@ -102,11 +119,63 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [file]);
 
+  // The stop a receipt adds: only when it isn't linked to one and has a merchant and a date in the trip
+  const merchant = r.merchant.trim();
+  const inTrip = !!date && date >= state.meta.startDate && date <= state.meta.endDate;
+  const canAdd = !itemId && !!merchant && inTrip;
+  // Still around the place: the receipt is from today, within 3 h of now (so the phone is a good "near")
+  const nearNow = !!receiptTime && date === todayISO() && withinHours(receiptTime, 3);
+  const centre = useMemo(() => dayCentre(state, date), [state, date]);
+  const centreRef = useRef(centre);
+  centreRef.current = centre;
+  useEffect(() => {
+    if (!canAdd) return;
+    const ctrl = new AbortController();
+    const key = `${merchant}|${date}`;
+    const timer = setTimeout(async () => {
+      const phone = nearNow ? await phoneSpot() : undefined;
+      const near = phone ?? centreRef.current;
+      let place: NewPlace | undefined;
+      if (GOOGLE_KEY) {
+        const [sug] = await autocomplete(merchant, near, ctrl.signal, phone ? 3000 : 15000).catch(() => []);
+        if (sug && !ctrl.signal.aborted) place = await placeFromSuggestion(sug).catch(() => undefined);
+      }
+      if (ctrl.signal.aborted) return;
+      // No match: the merchant's name, pinned at the phone when it's known
+      setFound({
+        key,
+        near,
+        place: place ?? { name: merchant, lat: phone?.[1], lng: phone?.[0] },
+      });
+    }, 600);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  }, [canAdd, merchant, date, nearNow]);
+  const current = found?.key === `${merchant}|${date}` ? found : undefined;
+  const placeNow: NewPlace = current?.place ?? { name: merchant };
+  const dayItems = state.items.filter((i) => !!date && i.section === `day:${date}`);
+  // Each stop's time as the plan shows it; stops the plan doesn't time keep their own
+  const dayTimes: PlanTimes = new Map(dayItems.map((it) => [it.id, planTimes.get(it.id) ?? { start: it.startTime, end: it.endTime }]));
+  const spotIndex = canAdd
+    ? bestIndex(dayItems, dayTimes, {
+        time: receiptTime,
+        lat: placeNow.lat,
+        lng: placeNow.lng,
+      })
+    : undefined;
+  const dayNo = date ? daysBetween(state.meta.startDate, state.meta.endDate).indexOf(date) + 1 : 0;
+
   const costs = useMemo(() => lineCosts(r, total), [r, total]);
   const itemShares = useMemo(() => sharesByItem(r, total ?? 0), [r, total]);
   const unassigned = r.items.filter((i) => !i.who?.length).length;
   const linked = state.items.find((i) => i.id === itemId);
-  const setItem: SetItem = (k, patch) => setR((x) => ({ ...x, items: x.items.map((it, j) => (j === k ? { ...it, ...patch } : it)) }));
+  const setItem: SetItem = (k, patch) =>
+    setR((x) => ({
+      ...x,
+      items: x.items.map((it, j) => (j === k ? { ...it, ...patch } : it)),
+    }));
   // The card amount only counts when the receipt is in another currency than the card's
   const cardCharge = cur !== cardCur && charged != null && Number.isFinite(charged) && charged > 0 ? charged : undefined;
   const rate = useMemo(() => (cardCharge != null && total ? cardCharge / total : undefined), [cardCharge, total]);
@@ -116,7 +185,9 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
     setSaving(true);
     // Keep the photo with the receipt when it can be stored; offline or on failure it saves without one
     const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
-    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares, charged: cardCharge, cardCur });
+    // The stop for the receipt goes into the day's plan, and the receipt is linked to it
+    const newId = addToPlan && canAdd && spotIndex != null && date ? addPlace(doc, `day:${date}`, placeNow, spotIndex, { destination: state.meta.destination, near: current?.near ?? state.meta.center }) : undefined;
+    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, split, evenWith, itemShares, charged: cardCharge, cardCur });
     onClose();
   };
 
@@ -139,6 +210,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
               r={r} setR={setR} setItem={setItem} total={total} setTotal={setTotal} cur={cur} setCur={setCur} date={date} setDate={setDate}
               cat={cat} setCat={setCat} itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} err={err}
               cardCur={cardCur} charged={charged} setCharged={setCharged} rate={rate}
+              planRow={canAdd && step === "details" ? ( <PlanRow on={addToPlan} onToggle={() => setAddToPlan(!addToPlan)} line={addToPlan ? (!current ? `Finding ${merchant}…` : `Day ${dayNo} · ${spotLabel(dayItems, spotIndex ?? dayItems.length)}${placeNow.lat == null ? " · no map pin" : ""}`) : "Not added to the plan"} /> ) : null}
             />
           )}
 
@@ -163,9 +235,19 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
  * its total (worked out from the lines when the receipt doesn't print one).
  */
 async function readPhoto(img: string, state: TripState, currency0: string) {
-  const out = await parseReceipt(img, { destination: state.meta.destination, currency: currency0 });
+  const out = await parseReceipt(img, {
+    destination: state.meta.destination,
+    currency: currency0,
+  });
   const items = (out.items ?? []).filter((i) => i && typeof i.price === "number");
-  const r: Receipt = { merchant: out.merchant ?? "", items, subtotal: out.subtotal, tax: out.tax_included ? undefined : out.tax, tip: out.tip, taxIncluded: !!out.tax_included };
+  const r: Receipt = {
+    merchant: out.merchant ?? "",
+    items,
+    subtotal: out.subtotal,
+    tax: out.tax_included ? undefined : out.tax,
+    tip: out.tip,
+    taxIncluded: !!out.tax_included,
+  };
   const sum = items.reduce((a, b) => a + b.price, 0) + (out.tax_included ? 0 : (out.tax ?? 0)) + (out.tip ?? 0);
   return { out, r, total: out.total ?? Math.round(sum * 100) / 100 };
 }
@@ -192,12 +274,26 @@ function saveReceipt(
     chargedCurrency: charged != null ? cardCur : undefined,
   };
   if (split === "payer") saveExpense(doc, { ...base, splitWith: [paidBy], shares: undefined });
-  else if (split === "even") saveExpense(doc, { ...base, splitWith: evenWith.length && evenWith.length < people.length ? evenWith : undefined, shares: undefined });
-  else saveExpense(doc, { ...base, splitWith: Object.keys(itemShares), shares: itemShares });
+  else if (split === "even")
+    saveExpense(doc, {
+      ...base,
+      splitWith: evenWith.length && evenWith.length < people.length ? evenWith : undefined,
+      shares: undefined,
+    });
+  else
+    saveExpense(doc, {
+      ...base,
+      splitWith: Object.keys(itemShares),
+      shares: itemShares,
+    });
 }
 
 /** The step before each step, for the back arrow. */
-const BACK: Partial<Record<Step, Step>> = { paid: "details", split: "paid", items: "split" };
+const BACK: Partial<Record<Step, Step>> = {
+  paid: "details",
+  split: "paid",
+  items: "split",
+};
 
 /** The "reading the photo" spinner, while Claude reads the receipt. */
 function ReadingStep() {
@@ -256,10 +352,11 @@ interface DetailsProps {
   charged: number | undefined;
   setCharged: Setter<number | undefined>;
   rate: number | undefined;
+  planRow: ReactNode;
 }
 
 /** Step 1: the merchant, date, currency, stop, category, line items and totals, as read or typed in. */
-function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate }: DetailsProps) {
+function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate, planRow }: DetailsProps) {
   return (
     <div className="space-y-4">
       {err && <p className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}. Fill it in by hand, or try a clearer photo.</p>}
@@ -271,6 +368,7 @@ function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, set
 
       {/* The stop it was spent at */}
       <StopRow itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} />
+      {planRow}
 
       <CategoryChips cat={cat} setCat={setCat} />
 
@@ -358,11 +456,34 @@ function TotalsBlock({ r, setR, total, setTotal, cur, cardCur, charged, setCharg
     <div className="space-y-1.5 text-[14px]">
       <label className="flex items-center justify-between gap-3">
         <span className="text-muted">{r.taxIncluded ? "Tax (included in prices)" : "Tax added on top"}</span>
-        <input type="number" step="any" value={r.tax ?? ""} onChange={(e) => setR({ ...r, tax: e.target.value === "" ? undefined : Number(e.target.value) })} disabled={r.taxIncluded} className="w-24 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none disabled:opacity-50" />
+        <input
+          type="number"
+          step="any"
+          value={r.tax ?? ""}
+          onChange={(e) =>
+            setR({
+              ...r,
+              tax: e.target.value === "" ? undefined : Number(e.target.value),
+            })
+          }
+          disabled={r.taxIncluded}
+          className="w-24 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none disabled:opacity-50"
+        />
       </label>
       <label className="flex items-center justify-between gap-3">
         <span className="text-muted">Tip</span>
-        <input type="number" step="any" value={r.tip ?? ""} onChange={(e) => setR({ ...r, tip: e.target.value === "" ? undefined : Number(e.target.value) })} className="w-24 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none" />
+        <input
+          type="number"
+          step="any"
+          value={r.tip ?? ""}
+          onChange={(e) =>
+            setR({
+              ...r,
+              tip: e.target.value === "" ? undefined : Number(e.target.value),
+            })
+          }
+          className="w-24 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none"
+        />
       </label>
       <label className="flex items-center justify-between gap-3 text-[16px] font-bold">
         <span>Total</span>
@@ -454,7 +575,15 @@ function ItemsStep({ r, people, costs, itemShares, unassigned, money, setItem }:
             {people.map((t) => {
               const on = !!it.who?.includes(t);
               return (
-                <button key={t} onClick={() => setItem(k, { who: on ? (it.who ?? []).filter((x) => x !== t) : [...(it.who ?? []), t] })} className={chip(on).replace("py-2", "py-1.5").replace("text-[14px]", "text-[13px]")}>
+                <button
+                  key={t}
+                  onClick={() =>
+                    setItem(k, {
+                      who: on ? (it.who ?? []).filter((x) => x !== t) : [...(it.who ?? []), t],
+                    })
+                  }
+                  className={chip(on).replace("py-2", "py-1.5").replace("text-[14px]", "text-[13px]")}
+                >
                   {t}
                 </button>
               );
@@ -510,6 +639,74 @@ function StepFooter({ step, setStep, save, busy, people, total, split, evenWith,
       )}
     </div>
   );
+}
+
+/** The row that adds the receipt's stop to the plan: a switch, and what it would do. */
+function PlanRow({ on, onToggle, line }: { on: boolean; onToggle: () => void; line: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-line px-3.5 py-3">
+      <CalendarPlus className="size-4 shrink-0 text-muted" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] font-semibold">Add to the plan</p>
+        <p className="truncate text-[12.5px] text-muted">{line}</p>
+      </div>
+      <button role="switch" aria-checked={on} aria-label="Add to the plan" onClick={onToggle} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${on ? "bg-accent" : "bg-surface-2 ring-1 ring-line"}`}>
+        <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-bg shadow transition-transform ${on ? "translate-x-5" : ""}`} />
+      </button>
+    </div>
+  );
+}
+
+/** Where the stop lands, in words: after the stop before it, first, or at the end. */
+function spotLabel(items: Item[], index: number) {
+  if (index <= 0 || !items.length) return "first stop";
+  if (index >= items.length) return "at the end";
+  return `after ${items[index - 1].name}`;
+}
+
+const localISO = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const hhmmOf = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+
+/**
+ * When the receipt was paid: the time printed on it, else the photo's time when it was taken on the
+ * receipt's day, else now when the receipt is dated today. Undefined when none of those apply.
+ */
+function receiptClock(printed: string | undefined, file: File | undefined, date: string | undefined): string | undefined {
+  if (printed) return printed;
+  if (!date) return undefined;
+  if (file) {
+    const taken = new Date(file.lastModified);
+    if (localISO(taken) === date) return hhmmOf(taken);
+  }
+  if (date === todayISO()) return hhmmOf(new Date());
+  return undefined;
+}
+
+/** Whether an "HH:MM" time is within `h` hours of now (same day, local time). */
+function withinHours(hhmm: string, h: number) {
+  const [hh, mm] = hhmm.split(":").map(Number);
+  const now = new Date();
+  return Math.abs(hh * 60 + mm - (now.getHours() * 60 + now.getMinutes())) <= h * 60;
+}
+
+/** The middle of the day's pinned stops, else the trip's centre. [lng, lat]. */
+function dayCentre(state: TripState, date: string | undefined): [number, number] | undefined {
+  const pins = state.items.filter((i) => !!date && i.section === `day:${date}` && i.kind === "place" && i.lat != null && i.lng != null);
+  if (!pins.length) return state.meta.center;
+  const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
+  return [avg(pins.map((p) => p.lng!)), avg(pins.map((p) => p.lat!))];
+}
+
+/** The phone's position as [lng, lat], from a fresh-ish fix (4 s at most); undefined if there isn't one. */
+function phoneSpot(): Promise<[number, number] | undefined> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve([pos.coords.longitude, pos.coords.latitude]),
+      () => resolve(undefined),
+      { timeout: 4000, maximumAge: 10 * 60 * 1000 },
+    );
+  });
 }
 
 const stopDate = (s?: Item) => (s?.section.startsWith("day:") ? s.section.slice(4) : undefined);
