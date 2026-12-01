@@ -79,7 +79,8 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const [printedTime, setPrintedTime] = useState<string>();
   const receiptTime = useMemo(() => receiptClock(printedTime, file, date), [printedTime, file, date]);
   // Add a stop for the receipt to the day's plan (on by default), and the place looked up for it
-  const [addToPlan, setAddToPlan] = useState(!expense); // new receipts only: editing an old one shouldn't add stops
+  // null = not touched: follows the default (new receipts, but not konbini-style errands)
+  const [planChoice, setPlanChoice] = useState<boolean | null>(null);
   const [found, setFound] = useState<{
     key: string;
     place: NewPlace;
@@ -155,6 +156,9 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   }, [canAdd, merchant, date, nearNow]);
   const current = found?.key === `${merchant}|${date}` ? found : undefined;
   const placeNow: NewPlace = current?.place ?? { name: merchant };
+  // Quick buys (konbini, drugstores, groceries, transit) aren't worth a stop; restaurants and sights are
+  const errand = isErrand(merchant, cat, current?.place && "category" in current.place ? (current.place as { category?: string }).category : undefined);
+  const addToPlan = planChoice ?? (!expense && !errand);
   const dayItems = state.items.filter((i) => !!date && i.section === `day:${date}`);
   // Each stop's time as the plan shows it; stops the plan doesn't time keep their own
   const dayTimes: PlanTimes = new Map(dayItems.map((it) => [it.id, planTimes.get(it.id) ?? { start: it.startTime, end: it.endTime }]));
@@ -210,7 +214,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
               r={r} setR={setR} setItem={setItem} total={total} setTotal={setTotal} cur={cur} setCur={setCur} date={date} setDate={setDate}
               cat={cat} setCat={setCat} itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} err={err}
               cardCur={cardCur} charged={charged} setCharged={setCharged} rate={rate}
-              planRow={canAdd && step === "details" ? ( <PlanRow on={addToPlan} onToggle={() => setAddToPlan(!addToPlan)} line={addToPlan ? (!current ? `Finding ${merchant}…` : `Day ${dayNo} · ${spotLabel(dayItems, spotIndex ?? dayItems.length)}${placeNow.lat == null ? " · no map pin" : ""}`) : "Not added to the plan"} /> ) : null}
+              planRow={canAdd && step === "details" ? ( <PlanRow on={addToPlan} onToggle={() => setPlanChoice(!addToPlan)} line={addToPlan ? (!current ? `Finding ${merchant}…` : `Day ${dayNo} · ${spotLabel(dayItems, spotIndex ?? dayItems.length)}${placeNow.lat == null ? " · no map pin" : ""}`) : "Not added to the plan"} /> ) : null}
             />
           )}
 
@@ -733,4 +737,12 @@ export function ReceiptButton({ onFile, className = "", children, title = "Scan 
       {children ?? <Camera className="size-3.5" />}
     </label>
   );
+}
+
+const ERRAND_SHOPS = /7[\s-]?eleven|seven[\s-]?eleven|セブン|family\s?mart|ファミリーマート|ファミマ|lawson|ローソン|ministop|ミニストップ|daily\s?yamazaki|デイリーヤマザキ|new\s?days|seicomart|セイコーマート|poplar|matsumoto\s?kiyoshi|マツモトキヨシ|welcia|ウエルシア|sundrug|サンドラッグ|tsuruha|ツルハ|cocokara|ココカラ|daikoku|ダイコク|sugi\s?(drug|pharmacy)|スギ薬局|kokumin|コクミン|vending|自動販売機|suica|pasmo|icoca|jr\s?east\s?ticket|starbucks|スターバックス|doutor|ドトール|tully|タリーズ|mcdonald|マクドナルド/i;
+const ERRAND_TYPES = /convenience|supermarket|grocery|drug\s?store|pharmacy|vending|gas station|transit|train station|subway/i;
+
+/** Small everyday buys that shouldn't become stops in the plan. */
+function isErrand(merchant: string, cat: ExpenseCategory, placeType?: string) {
+  return ERRAND_SHOPS.test(merchant) || (!!placeType && ERRAND_TYPES.test(placeType)) || cat === "groceries" || cat === "transit" || cat === "transport" || cat === "gas";
 }
