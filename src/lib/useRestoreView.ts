@@ -36,7 +36,11 @@ function firstVisible(box: HTMLElement) {
   return undefined;
 }
 
-export function useRestoreView<T extends string>(tripId: string | undefined, tab: T, setTab: (t: T) => void, box: RefObject<HTMLElement | null>, ready: boolean) {
+/**
+ * `today`: the selector of today's day section. Opening the trip fresh on a phone during the trip
+ * scrolls there instead of starting at the cover.
+ */
+export function useRestoreView<T extends string>(tripId: string | undefined, tab: T, setTab: (t: T) => void, box: RefObject<HTMLElement | null>, ready: boolean, today?: string) {
   const restoring = useRef(false);
   const restored = useRef(false);
   const tabRef = useRef(tab);
@@ -53,7 +57,12 @@ export function useRestoreView<T extends string>(tripId: string | undefined, tab
       /* no storage */
     }
     // A link straight to a stop or booking wins over the remembered spot
-    if (!saved || Date.now() - saved.at > FRESH_MS || location.search.includes("item=") || location.hash) return;
+    if (location.search.includes("item=") || location.hash) return;
+    if (!saved || Date.now() - saved.at > FRESH_MS) {
+      // Fresh open on a phone mid-trip: start at today's day
+      if (!today || !window.matchMedia("(max-width: 767px)").matches || tabRef.current !== "plan") return;
+      saved = { tab: tabRef.current, anchor: today, offset: 0, top: 0, at: Date.now() };
+    }
     if (saved.tab !== tabRef.current) setTab(saved.tab);
     restoring.current = true;
     const until = Date.now() + 4000;
@@ -86,7 +95,7 @@ export function useRestoreView<T extends string>(tripId: string | undefined, tab
       window.removeEventListener("keydown", cancel);
     };
     requestAnimationFrame(step);
-  }, [tripId, ready, setTab, box]);
+  }, [tripId, ready, setTab, box, today]);
 
   // Remember where you are as you scroll, and when the page is put away
   useEffect(() => {

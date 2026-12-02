@@ -363,7 +363,8 @@ export function TripPage() {
     if (d) setFocus(d.key);
   }, [scoped, view, id]);
   // A reload lands back on the same tab and spot
-  useRestoreView(id, tab, setTab, scrollRef, !!(ready && row !== LOADING && state && doc && view));
+  const todaySec = state && todayISO() >= state.meta.startDate && todayISO() <= state.meta.endDate ? `#${CSS.escape(`sec-day:${todayISO()}`)}` : undefined;
+  useRestoreView(id, tab, setTab, scrollRef, !!(ready && row !== LOADING && state && doc && view), todaySec);
   if (row !== LOADING && !shareToken && auth === "out")
     return <Navigate to="/login" replace />;
   if (!ready || row === LOADING)
