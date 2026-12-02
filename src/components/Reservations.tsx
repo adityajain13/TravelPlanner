@@ -3,8 +3,9 @@ import { WalkButton } from "./WalkButton";
 import { walkable } from "../lib/walkTargets";
 import { RichField, RichText } from "./RichText";
 import { airportsNow, flightAirports, localToUtc, travelInstant } from "../lib/airports";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { CurrencySelect } from "./CurrencySelect";
+import { UpdatedPill } from "./ChangedBooking";
 import { DateField } from "./DatePicker";
 import { TimeField } from "./TimeField";
 import { AddressSearch } from "./AddressSearch";
@@ -17,7 +18,8 @@ import { askConfirm } from "./ConfirmDialog";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db } from "../lib/db";
 import type { PlaceResult } from "../lib/photon";
-import { removeFromEmail, removeReservation, saveReservation, sortReservations, travelerKey, updateMeta, type Reservation, type ReservationType, type TripState } from "../lib/trips";
+import { mergeReservations, patchReservation, removeFromEmail, removeReservation, saveReservation, sortReservations, travelerKey, updateMeta, type Reservation, type ReservationType, type TripState } from "../lib/trips";
+import { changesBetween, duplicateOf, updatePatch } from "../lib/inbox";
 import { locateBooking } from "../lib/locate";
 import { formatMoney } from "../lib/fx";
 import { inputCls } from "./NewTripDialog";
@@ -130,9 +132,16 @@ export function ReservationsPanel({ doc, state, readOnly, tripId, canForward, wa
             {open && (
               <>
                 <ul className="mt-5 space-y-4">
-                  {list.map((r) => (
-                    <ReservationCard key={r.id} r={r} currency={currency} readOnly={readOnly} onEdit={() => setEditing(r)} onDelete={async () => (await askConfirm({ title: `Delete ${r.title}?`, body: "Its cost leaves the budget too." })) && removeReservation(doc, r.id)} walkShown={walkOn?.has(`res:${r.id}`)} onWalk={walkable(r) && onToggleWalk ? () => onToggleWalk(`res:${r.id}`) : undefined} />
-                  ))}
+                  {list.map((r) => {
+                    // A forwarded change imported as a new booking: offered as a merge into the one it changes
+                    const older = readOnly ? undefined : duplicateOf(r, state.reservations);
+                    return (
+                      <Fragment key={r.id}>
+                        {older && <DuplicateBanner doc={doc} older={older} newer={r} />}
+                        <ReservationCard r={r} currency={currency} readOnly={readOnly} onEdit={() => setEditing(r)} onDelete={async () => (await askConfirm({ title: `Delete ${r.title}?`, body: "Its cost leaves the budget too." })) && removeReservation(doc, r.id)} walkShown={walkOn?.has(`res:${r.id}`)} onWalk={walkable(r) && onToggleWalk ? () => onToggleWalk(`res:${r.id}`) : undefined} onGotIt={readOnly ? undefined : (x) => patchReservation(doc, x.id, { changedAt: undefined, lastChanges: undefined })} />
+                      </Fragment>
+                    );
+                  })}
                 </ul>
                 {!readOnly && (
                   <AddRow
@@ -165,7 +174,41 @@ export function ReservationsPanel({ doc, state, readOnly, tripId, canForward, wa
 }
 
 /** Wanderlog-style booking card: details on the left, confirmation # and cost on the right. */
-function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, onWalk }: { r: Reservation; currency: string; readOnly: boolean; onEdit: () => void; onDelete: () => void; walkShown?: boolean; onWalk?: () => void }) {
+/** Banner above a booking that looks like a forwarded change to `older`: merge it in, or keep both. */
+function DuplicateBanner({ doc, older, newer }: { doc: Y.Doc; older: Reservation; newer: Reservation }) {
+  const merge = () => {
+    const changes = changesBetween(older, newer);
+    mergeReservations(
+      doc,
+      older.id,
+      {
+        ...updatePatch(older, newer),
+        ...(!older.inboxId && newer.inboxId ? { inboxId: newer.inboxId } : {}),
+        ...(changes.length ? { changedAt: Date.now(), lastChanges: changes.map(({ label, from, to }) => ({ label, from, to })) } : {}),
+      },
+      newer.id,
+      { by: "me", label: "Merge" },
+    );
+  };
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-dashed border-accent px-4 py-3 text-[14px]">
+      <span className="min-w-0 flex-1 text-muted">
+        Looks like an update to <span className="font-semibold text-fg">{older.title}</span>
+        {older.startDate && <>, {niceDate(older.startDate)}</>}
+      </span>
+      <span className="flex shrink-0 gap-2">
+        <button onClick={merge} className="rounded-full bg-accent px-3 py-1 text-[13px] font-semibold text-on-accent">
+          Merge
+        </button>
+        <button onClick={() => patchReservation(doc, newer.id, { notDuplicateOf: older.id })} className="rounded-full border border-line px-3 py-1 text-[13px] font-semibold text-muted hover:text-fg">
+          Keep both
+        </button>
+      </span>
+    </li>
+  );
+}
+
+function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, onWalk, onGotIt }: { r: Reservation; currency: string; readOnly: boolean; onEdit: () => void; onDelete: () => void; walkShown?: boolean; onWalk?: () => void; onGotIt?: (r: Reservation) => void }) {
   const f = FIELDS[r.type];
   const route = r.from || r.to ? [r.from, r.to].filter(Boolean).join(" → ") : null;
   const twoStep = r.type === "car" || r.type === "flight" || r.type === "train";
@@ -182,6 +225,7 @@ function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, o
         <p className="text-[18px] leading-snug font-bold">
           {r.title}
           {r.traveler && <span className="ml-2 inline-flex translate-y-[-2px] rounded-full bg-surface-2 px-2.5 py-0.5 align-middle text-[12px] font-semibold text-muted">{r.traveler}</span>}
+          <UpdatedPill r={r} onGotIt={onGotIt} className="ml-2 translate-y-[-2px]" />
         </p>
         {route && <p className="mt-0.5 text-[15px] text-muted">{route}</p>}
         {!twoStep && r.address && <p className="mt-0.5 truncate text-[14px] text-muted">{r.address}</p>}

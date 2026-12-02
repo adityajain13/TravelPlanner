@@ -3,9 +3,10 @@ import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
-import { saveExpense, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type TripState } from "../lib/trips";
-import { travelersOf } from "../lib/budget";
-import { formatMoney } from "../lib/fx";
+import { saveExpense, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type TripState, type Wallet } from "../lib/trips";
+import { travelersOf, walletRates } from "../lib/budget";
+import { formatMoney, useConverter } from "../lib/fx";
+import { WalletChips } from "./PrepaidCards";
 import { lineCosts, matchStop, parseReceipt, photoToJpeg, sharesByItem, uploadReceiptPhoto } from "../lib/receipt";
 import { CurrencySelect } from "./CurrencySelect";
 import { DateField } from "./DatePicker";
@@ -70,6 +71,12 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   // What the card was really charged, in the card's currency (only used when it differs from the receipt's)
   const [charged, setCharged] = useState<number | undefined>(expense?.charged);
   const cardCur = expense?.chargedCurrency ?? currency0;
+  // Paid with a prepaid card (Suica…): the card's owner paid, and its loaded rate gives the trip-currency value
+  const wallets = state.meta.wallets ?? [];
+  const [wallet, setWallet] = useState<string | undefined>(expense?.wallet);
+  const card = wallets.find((w) => w.name === wallet);
+  const fx = useConverter(currency0);
+  const cardRates = useMemo(() => walletRates(state, fx.convert), [state, fx]);
   const started = useRef(false);
   // The trip this receipt belongs to (its photo is stored under it), and the photo's JPEG until saved
   const { id: tripId } = useParams();
@@ -109,6 +116,13 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
         if (out.date) setDate(out.date);
         setPrintedTime(clockOf(out.time));
         if (out.category) setCat(out.category);
+        // A transit IC card (Suica…) paid it: when the trip has just the one card, that's the one
+        if (out.payment === "ic" && !expense && wallets.length === 1) {
+          const w = wallets[0];
+          setWallet(w.name);
+          setCur(w.currency);
+          setPaidBy(w.owner);
+        }
         // From Budget: find the stop it belongs to
         if (!stop) setItemId(matchStop(out.merchant, out.date ?? date, state.items)?.id);
         setStep("details");
@@ -181,8 +195,18 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
       items: x.items.map((it, j) => (j === k ? { ...it, ...patch } : it)),
     }));
   // The card amount only counts when the receipt is in another currency than the card's
-  const cardCharge = cur !== cardCur && charged != null && Number.isFinite(charged) && charged > 0 ? charged : undefined;
+  const cardRate = card && cur === card.currency ? cardRates.get(card.name) : undefined;
+  const cardCharge = cardRate == null && cur !== cardCur && charged != null && Number.isFinite(charged) && charged > 0 ? charged : undefined;
   const rate = useMemo(() => (cardCharge != null && total ? cardCharge / total : undefined), [cardCharge, total]);
+  // What the amounts show after them: the trip's value at the card's rate, else the typed card amount
+  const shown = cardRate != null ? { rate: cardRate, cur: currency0 } : rate != null ? { rate, cur: cardCur } : undefined;
+  const pickCard = (w?: Wallet) => {
+    setWallet(w?.name);
+    if (w) {
+      setPaidBy(w.owner);
+      setCur(w.currency);
+    }
+  };
 
   const save = async () => {
     if (total == null || !Number.isFinite(total) || saving) return;
@@ -191,21 +215,22 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
     const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
     // The stop for the receipt goes into the day's plan, and the receipt is linked to it
     const newId = addToPlan && canAdd && spotIndex != null && date ? addPlace(doc, `day:${date}`, placeNow, spotIndex, { destination: state.meta.destination, near: current?.near ?? state.meta.center }) : undefined;
-    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, split, evenWith, itemShares, charged: cardCharge, cardCur });
+    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.name });
     onClose();
   };
 
   const stops = state.items.filter((i) => i.kind === "place" && !i.section.startsWith("draft:"));
   const sameDay = stops.filter((i) => date && i.section === `day:${date}`);
   // Receipt amounts, with the card's real amount after them once the card total is known
-  const money = (n: number) => formatMoney(n, cur) + (rate != null ? ` · ${formatMoney(n * rate, cardCur)}` : "");
+  const money = (n: number) => formatMoney(n, cur) + (shown ? ` · ${formatMoney(n * shown.rate, shown.cur)}` : "");
   // The Save button shows the card's amount when there is one
-  const saveMoney = (n: number) => (rate != null ? formatMoney(n * rate, cardCur) : formatMoney(n, cur));
+  const saveMoney = (n: number) => (shown ? formatMoney(n * shown.rate, shown.cur) : formatMoney(n, cur));
+  const paidStep = people.length > 1 && !card;
 
   return createPortal(
     <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 backdrop-blur-sm sm:p-4" onClick={onClose}>
       <div role="dialog" aria-label="Receipt" onClick={(e) => e.stopPropagation()} className="flex max-h-[100dvh] w-full max-w-md flex-col border border-line bg-surface shadow-2xl max-sm:h-[100dvh] sm:max-h-[92vh] sm:rounded-3xl">
-        <FlowHeader step={step} backTo={BACK[step]} onBack={setStep} onClose={onClose} />
+        <FlowHeader step={step} backTo={step === "split" && card ? "details" : BACK[step]} onBack={setStep} onClose={onClose} />
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {step === "reading" && <ReadingStep />}
@@ -213,7 +238,8 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
             <DetailsStep
               r={r} setR={setR} setItem={setItem} total={total} setTotal={setTotal} cur={cur} setCur={setCur} date={date} setDate={setDate}
               cat={cat} setCat={setCat} itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} err={err}
-              cardCur={cardCur} charged={charged} setCharged={setCharged} rate={rate}
+              cardCur={cardCur} charged={charged} setCharged={setCharged} rate={shown?.rate} rateCur={shown?.cur} cardRate={cardRate}
+              wallets={wallets} wallet={wallet} pickCard={pickCard}
               planRow={canAdd && step === "details" ? ( <PlanRow on={addToPlan} onToggle={() => setPlanChoice(!addToPlan)} line={addToPlan ? (!current ? `Finding ${merchant}…` : `Day ${dayNo} · ${spotLabel(dayItems, spotIndex ?? dayItems.length)}${placeNow.lat == null ? " · no map pin" : ""}`) : "Not added to the plan"} /> ) : null}
             />
           )}
@@ -226,7 +252,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
         </div>
 
         {step !== "reading" && (
-          <StepFooter step={step} setStep={setStep} save={save} busy={saving} people={people} total={total} split={split} evenWith={evenWith} lineCount={r.items.length} unassigned={unassigned} saveMoney={saveMoney} />
+          <StepFooter step={step} setStep={setStep} save={save} busy={saving} paidStep={paidStep} total={total} split={split} evenWith={evenWith} lineCount={r.items.length} unassigned={unassigned} saveMoney={saveMoney} />
         )}
       </div>
     </div>,
@@ -259,7 +285,7 @@ async function readPhoto(img: string, state: TripState, currency0: string) {
 /** Writes the receipt as an expense: charged to the payer, split evenly, or split by item. */
 function saveReceipt(
   doc: Y.Doc,
-  { expense, people, r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares, charged, cardCur }: { expense?: Expense; people: string[]; r: Receipt; total: number; cur: string; cat: ExpenseCategory; date?: string; paidBy: string; itemId?: string; split: Receipt["split"]; evenWith: string[]; itemShares: Record<string, number>; charged?: number; cardCur: string },
+  { expense, people, r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares, charged, cardCur, wallet }: { expense?: Expense; people: string[]; r: Receipt; total: number; cur: string; cat: ExpenseCategory; date?: string; paidBy: string; itemId?: string; split: Receipt["split"]; evenWith: string[]; itemShares: Record<string, number>; charged?: number; cardCur: string; wallet?: string },
 ) {
   const base = {
     id: expense?.id,
@@ -276,6 +302,8 @@ function saveReceipt(
     // Only when the card was charged in another currency; undefined removes the stored fields
     charged,
     chargedCurrency: charged != null ? cardCur : undefined,
+    // The prepaid card it was paid with (undefined = card or cash)
+    wallet,
   };
   if (split === "payer") saveExpense(doc, { ...base, splitWith: [paidBy], shares: undefined });
   else if (split === "even")
@@ -333,6 +361,12 @@ function FlowHeader({ step, backTo, onBack, onClose }: { step: Step; backTo?: St
 }
 
 interface DetailsProps {
+  wallets: Wallet[];
+  wallet: string | undefined;
+  pickCard: (w?: Wallet) => void;
+  /** The trip's value per unit of the card currency, when the card has a rate (then the card amount isn't asked for). */
+  cardRate: number | undefined;
+  rateCur: string | undefined;
   r: Receipt;
   setR: Setter<Receipt>;
   setItem: SetItem;
@@ -360,7 +394,7 @@ interface DetailsProps {
 }
 
 /** Step 1: the merchant, date, currency, stop, category, line items and totals, as read or typed in. */
-function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate, planRow }: DetailsProps) {
+function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate, planRow }: DetailsProps) {
   return (
     <div className="space-y-4">
       {err && <p className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}. Fill it in by hand, or try a clearer photo.</p>}
@@ -369,6 +403,12 @@ function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, set
         <DateField value={date} onChange={setDate} placeholder="Date" className="min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 py-2.5 text-[15px]" />
         <CurrencySelect value={cur} onChange={setCur} className="rounded-xl border border-line bg-bg px-3 text-[15px]" />
       </div>
+      {wallets.length > 0 && (
+        <div>
+          <p className="mb-1.5 text-[12px] font-semibold text-muted">Paid with</p>
+          <WalletChips wallets={wallets} value={wallet} onPick={pickCard} />
+        </div>
+      )}
 
       {/* The stop it was spent at */}
       <StopRow itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} />
@@ -376,9 +416,9 @@ function DetailsStep({ r, setR, setItem, total, setTotal, cur, setCur, date, set
 
       <CategoryChips cat={cat} setCat={setCat} />
 
-      <LineItems r={r} setR={setR} setItem={setItem} rate={rate} cardCur={cardCur} />
+      <LineItems r={r} setR={setR} setItem={setItem} rate={rate} cardCur={cardCur} rateCur={rateCur} />
 
-      <TotalsBlock r={r} setR={setR} total={total} setTotal={setTotal} cur={cur} cardCur={cardCur} charged={charged} setCharged={setCharged} />
+      <TotalsBlock r={r} setR={setR} total={total} setTotal={setTotal} cur={cur} cardCur={cardCur} charged={charged} setCharged={setCharged} hideCard={cardRate != null} />
     </div>
   );
 }
@@ -422,7 +462,7 @@ function CategoryChips({ cat, setCat }: { cat: ExpenseCategory; setCat: Setter<E
 }
 
 /** The line-items box: edit a line's name and price, mark it taxable, remove it, or add one. */
-function LineItems({ r, setR, setItem, rate, cardCur }: { r: Receipt; setR: Setter<Receipt>; setItem: SetItem; rate: number | undefined; cardCur: string }) {
+function LineItems({ r, setR, setItem, rate, cardCur, rateCur }: { r: Receipt; setR: Setter<Receipt>; setItem: SetItem; rate: number | undefined; cardCur: string; rateCur?: string }) {
   return (
     <div className="rounded-2xl border border-line">
       {r.items.map((it, k) => (
@@ -441,7 +481,7 @@ function LineItems({ r, setR, setItem, rate, cardCur }: { r: Receipt; setR: Sett
             className="w-20 bg-transparent py-1 text-right text-[14px] tabular-nums outline-none"
             aria-label="Price"
           />
-          {rate != null && Number.isFinite(it.price) && <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-muted">{formatMoney(it.price * rate, cardCur)}</span>}
+          {rate != null && Number.isFinite(it.price) && <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-muted">{formatMoney(it.price * rate, rateCur ?? cardCur)}</span>}
           <button onClick={() => setR({ ...r, items: r.items.filter((_, j) => j !== k) })} className="text-muted hover:text-danger" aria-label="Remove line">
             <Trash2 className="size-3.5" />
           </button>
@@ -455,7 +495,7 @@ function LineItems({ r, setR, setItem, rate, cardCur }: { r: Receipt; setR: Sett
 }
 
 /** Tax, tip and total, with the switch between tax included in the prices or added on top. */
-function TotalsBlock({ r, setR, total, setTotal, cur, cardCur, charged, setCharged }: { r: Receipt; setR: Setter<Receipt>; total: number | undefined; setTotal: Setter<number | undefined>; cur: string; cardCur: string; charged: number | undefined; setCharged: Setter<number | undefined> }) {
+function TotalsBlock({ r, setR, total, setTotal, cur, cardCur, charged, setCharged, hideCard }: { r: Receipt; setR: Setter<Receipt>; total: number | undefined; setTotal: Setter<number | undefined>; cur: string; cardCur: string; charged: number | undefined; setCharged: Setter<number | undefined>; hideCard: boolean }) {
   return (
     <div className="space-y-1.5 text-[14px]">
       <label className="flex items-center justify-between gap-3">
@@ -493,7 +533,7 @@ function TotalsBlock({ r, setR, total, setTotal, cur, cardCur, charged, setCharg
         <span>Total</span>
         <input type="number" step="any" value={total ?? ""} onChange={(e) => setTotal(e.target.value === "" ? undefined : Number(e.target.value))} className="w-28 rounded-lg bg-bg px-2 py-1 text-right tabular-nums outline-none focus:ring-1 focus:ring-accent" />
       </label>
-      {cur !== cardCur && (
+      {cur !== cardCur && !hideCard && (
         <>
           <label className="flex items-center justify-between gap-3">
             <span className="text-muted">On your card</span>
@@ -614,12 +654,12 @@ function ItemsStep({ r, people, costs, itemShares, unassigned, money, setItem }:
 }
 
 /** The bottom bar: the Next or Save button for the current step. */
-function StepFooter({ step, setStep, save, busy, people, total, split, evenWith, lineCount, unassigned, saveMoney }: { step: Step; setStep: Setter<Step>; save: () => void; busy: boolean; people: string[]; total: number | undefined; split: Receipt["split"]; evenWith: string[]; lineCount: number; unassigned: number; saveMoney: (n: number) => string }) {
+function StepFooter({ step, setStep, save, busy, paidStep, total, split, evenWith, lineCount, unassigned, saveMoney }: { step: Step; setStep: Setter<Step>; save: () => void; busy: boolean; paidStep: boolean; total: number | undefined; split: Receipt["split"]; evenWith: string[]; lineCount: number; unassigned: number; saveMoney: (n: number) => string }) {
   return (
     <div className="border-t border-line p-4">
       {step === "details" && (
-        <button disabled={total == null} onClick={() => setStep(people.length > 1 ? "paid" : "split")} className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent disabled:opacity-50">
-          {people.length > 1 ? "Next: who paid" : "Next"}
+        <button disabled={total == null} onClick={() => setStep(paidStep ? "paid" : "split")} className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent disabled:opacity-50">
+          {paidStep ? "Next: who paid" : "Next"}
         </button>
       )}
       {step === "paid" && (

@@ -47,6 +47,7 @@ const TOOL = {
       tax_included: { type: "boolean", description: "True when item prices already include tax (Japan 内税/税込, EU VAT included)." },
       tip: { type: "number", description: "Tip / gratuity / service charge / surcharge added after the items (e.g. Japan GW料金 holiday surcharge, 10% service). Only here, not also as an item." },
       total: { type: "number", description: "Amount paid." },
+      payment: { type: "string", enum: ["card", "cash", "ic", "other"], description: "How it was paid if printed: ic = transit IC card (交通系IC, Suica, PASMO, ICOCA, 交通系電子マネー)" },
     },
     required: ["readable", "items"],
   },
@@ -69,7 +70,7 @@ export async function handleReceipts(req: Request, env: Env, url: URL): Promise<
         { type: "image", source: { type: "base64", media_type: "image/jpeg", data: body.image } },
         {
           type: "text",
-          text: `Read this receipt${body.trip?.destination ? ` (from a trip to ${body.trip.destination})` : ""}. The photo may be sideways, upside down, crumpled or in poor light: read it anyway, and only set readable=false if it isn't a receipt at all or the prices can't be made out. List every item line with its price (weighed items: the line total, e.g. "0.840 kg @ $6.58/kg" → the printed amount). Note whether tax is added on top (Canada/US style; untaxed lines like fresh food are taxable=false) or already included in the prices.`,
+          text: `Read this receipt${body.trip?.destination ? ` (from a trip to ${body.trip.destination})` : ""}. The photo may be sideways, upside down, crumpled or in poor light: read it anyway, and only set readable=false if it isn't a receipt at all or the prices can't be made out. List every item line with its price (weighed items: the line total, e.g. "0.840 kg @ $6.58/kg" → the printed amount). If the receipt says how it was paid (e.g. 現金, カード, or a transit IC card such as Suica/PASMO/ICOCA), record it as payment. Note whether tax is added on top (Canada/US style; untaxed lines like fresh food are taxable=false) or already included in the prices.`,
         },
       ],
     });

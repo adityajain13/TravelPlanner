@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type * as Y from "yjs";
 import { addItem, daySection, matchTraveler, removeReservation, saveReservation, type Reservation, type TripState } from "../../lib/trips";
-import { bookingToItem, bookingToReservation, patchInbox, reservationTypeFor, updatePatch, type Booking, type InboxItem } from "../../lib/inbox";
+import { bookingToItem, bookingToReservation, changesBetween, patchInbox, reservationTypeFor, updatePatch, type Booking, type InboxItem } from "../../lib/inbox";
 import { formatShort } from "../../lib/dates";
 
 /** Where "Add" puts a booking that isn't a reservation: its day, else the trip's first list. */
@@ -47,8 +47,22 @@ export function useInboxActions(doc: Y.Doc, state: TripState, onDone: (id: strin
     try {
       const next = incoming ?? (await bookingToReservation(it.booking, state.meta.center));
       const patch = updatePatch(existing, next);
+      const changes = changesBetween(existing, next);
       // Only the fields that matter here are written (the reservation's other fields stay as they are)
-      saveReservation(doc, { id: existing.id, createdAt: existing.createdAt, type: existing.type, title: existing.title, ...patch, inboxId: it.id }, { by: "email", label: "Update" });
+      saveReservation(
+        doc,
+        {
+          id: existing.id,
+          createdAt: existing.createdAt,
+          type: existing.type,
+          title: existing.title,
+          ...patch,
+          inboxId: it.id,
+          // Marked "Updated" on the trip until the user has seen what changed
+          ...(changes.length ? { changedAt: Date.now(), lastChanges: changes.map(({ label, from, to }) => ({ label, from, to })) } : {}),
+        },
+        { by: "email", label: "Update" },
+      );
       await patchInbox(it.id, { status: "added" });
       onDone(it.id);
     } finally {

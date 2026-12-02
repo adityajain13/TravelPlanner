@@ -57,19 +57,31 @@ const people = (c: CostSplit, travelers: string[]) => {
 export function budgetLines(state: TripState, convert: (a: number, c: string) => number | null): Line[] {
   const travelers = travelersOf(state);
   const tripCurrency = state.meta.currency ?? "CAD";
-  const lines: Line[] = state.expenses.map((e) => ({
-    id: e.id,
-    title: e.title,
-    category: normCategory(e.category),
-    amount: e.amount,
-    currency: e.currency,
-    converted: e.charged != null ? convert(e.charged, e.chargedCurrency ?? tripCurrency) : convert(e.amount, e.currency),
-    date: e.date,
-    paidBy: e.paidBy && travelers.includes(e.paidBy) ? e.paidBy : travelers[0],
-    splitWith: e.shares ? Object.keys(e.shares).filter((t) => travelers.includes(t)) : e.splitWith?.filter((t) => travelers.includes(t)).length ? e.splitWith.filter((t) => travelers.includes(t)) : travelers,
-    shares: e.shares,
-    expense: e,
-  }));
+  const cards = new Map((state.meta.wallets ?? []).map((w) => [w.name, w]));
+  const rates = walletRates(state, convert);
+  // Top-ups are transfers onto a card, not spending: they're left out (and so stay out of settle-up)
+  const lines: Line[] = state.expenses
+    .filter((e) => e.walletKind !== "topup")
+    .map((e) => {
+      // A card only pays for what it can pay in its own currency; anything else is an ordinary expense
+      const card = e.wallet && e.currency === cards.get(e.wallet)?.currency ? cards.get(e.wallet) : undefined;
+      // Spending on a card counts at the rate the card was loaded at, unless the card amount is known
+      const rate = card && e.charged == null ? rates.get(card.name) : undefined;
+      const owner = card && travelers.includes(card.owner) ? card.owner : undefined;
+      return {
+        id: e.id,
+        title: e.title,
+        category: normCategory(e.category),
+        amount: e.amount,
+        currency: e.currency,
+        converted: e.charged != null ? convert(e.charged, e.chargedCurrency ?? tripCurrency) : rate != null ? e.amount * rate : convert(e.amount, e.currency),
+        date: e.date,
+        paidBy: owner ?? (e.paidBy && travelers.includes(e.paidBy) ? e.paidBy : travelers[0]),
+        splitWith: e.shares ? Object.keys(e.shares).filter((t) => travelers.includes(t)) : e.splitWith?.filter((t) => travelers.includes(t)).length ? e.splitWith.filter((t) => travelers.includes(t)) : travelers,
+        shares: e.shares,
+        expense: e,
+      };
+    });
   for (const r of state.reservations) {
     if (!r.cost) continue;
     const cur = r.costCurrency ?? tripCurrency;
@@ -169,6 +181,62 @@ export function lineForItem(it: Item, state: TripState): Line {
     fromItem: true,
     item: it,
   };
+}
+
+/** A prepaid card's money: what was loaded, what it cost in the trip currency, what's been spent, and what's left. */
+export interface WalletSummary {
+  name: string;
+  owner: string;
+  currency: string;
+  /** Money loaded, in the card's currency. */
+  loaded: number;
+  /** What the loaded money cost in the trip currency; undefined when a top-up has no rate yet. */
+  loadedCost?: number;
+  /** Spending on the card (top-ups excluded; balance corrections included), in the card's currency. */
+  spent: number;
+  /** Still on the card (loaded − spent). Not counted as spending. */
+  balance: number;
+  /** Trip currency per unit of the card's currency, from the top-ups. Undefined until something is loaded. */
+  rate?: number;
+  /** Top-ups, newest first. */
+  topups: Expense[];
+  /** Spending on the card, newest first. */
+  spends: Expense[];
+}
+
+/**
+ * Every prepaid card on the trip. Money is only summed in the card's own currency: an expense or
+ * top-up in another currency is left out of the card's totals (the UI sets the currency to the card's).
+ */
+export function walletSummary(state: TripState, convert: (a: number, c: string) => number | null): WalletSummary[] {
+  return (state.meta.wallets ?? []).map((w) => {
+    const mine = state.expenses.filter((e) => e.wallet === w.name && e.currency === w.currency);
+    const topups = mine.filter((e) => e.walletKind === "topup");
+    const spends = mine.filter((e) => e.walletKind !== "topup");
+    const loaded = topups.reduce((a, e) => a + e.amount, 0);
+    const costs = topups.map((e) => (e.charged != null ? e.charged : convert(e.amount, w.currency)));
+    const loadedCost = costs.every((c) => c != null) ? costs.reduce((a, c) => a + (c ?? 0), 0) : undefined;
+    const spent = spends.reduce((a, e) => a + e.amount, 0);
+    return {
+      name: w.name,
+      owner: w.owner,
+      currency: w.currency,
+      loaded,
+      loadedCost,
+      spent,
+      balance: loaded - spent,
+      rate: loaded && loadedCost != null ? loadedCost / loaded : undefined,
+      topups,
+      spends,
+    };
+  });
+}
+
+/** Trip currency per unit of each card's currency, for the cards that have been loaded. */
+export function walletRates(state: TripState, convert: (a: number, c: string) => number | null): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const w of walletSummary(state, convert)) if (w.rate != null) out.set(w.name, w.rate);
+  return out;
 }
 
 /** What the card really charged per unit of the receipt currency (card total ÷ receipt total). */

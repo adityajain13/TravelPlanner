@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { bookingToReservation, changesBetween, matchExisting, type InboxItem } from "../../lib/inbox";
 import type { Reservation, TripState } from "../../lib/trips";
+import { travelersOf } from "../../lib/budget";
 import type { CardView } from "./InboxCard";
 
 export type Incoming = Omit<Reservation, "id" | "createdAt">;
@@ -15,8 +16,9 @@ export function useMatches(items: InboxItem[], state: TripState) {
   const center = state.meta.center;
 
   const found = new Map<string, Reservation>();
+  const people = travelersOf(state);
   for (const it of items) {
-    const r = matchExisting(it.booking, state.reservations);
+    const r = matchExisting(it.booking, state.reservations, people, state.meta.travelerAliases ?? {});
     if (r) found.set(it.id, r);
   }
 

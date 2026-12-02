@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { Fragment, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -6,6 +6,7 @@ import { Car, Check, ChevronDown, Columns3, Eye, GitBranch, PenLine, ListChecks,
 import type { Item, Reservation } from "../lib/trips";
 import { RES_ICON } from "./Reservations";
 import { LiveLine, LiveTag } from "./LiveFlight";
+import { GotItContext, UpdatedPill } from "./ChangedBooking";
 import { LegChip } from "./LegChip";
 import { formatDistance, formatDuration, type LegState, type TravelMode } from "../lib/routing";
 import type { PlaceResult } from "../lib/photon";
@@ -434,6 +435,7 @@ function BookingRows({
   /** The "+" above a booking; drawn above its leg chips so the legs stay on the booking. */
   insertBefore?: (c: Chip) => ReactNode;
 }) {
+  const onGotIt = useContext(GotItContext) ?? undefined;
   return card ? (
     <div className="space-y-0.5">
       {chips.map((c, i) => {
@@ -459,6 +461,7 @@ function BookingRows({
                     {[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}
                   </span>
                   <LiveLine r={c.r} className="text-[12px]" />
+                  <UpdatedPill r={c.r} onGotIt={onGotIt} />
                 </span>
                 {c.clock && <span className="shrink-0 text-[13px] font-semibold text-fg tabular-nums">{fmtTime(c.clock)}</span>}
                 <BookingNotes copies={c.copies ?? [c.r]} verb={c.verb} />
@@ -495,6 +498,7 @@ function BookingRows({
               <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
               {c.label}
               <LiveTag r={c.r} />
+              <UpdatedPill r={c.r} onGotIt={onGotIt} />
             </button>
           </div>
         );

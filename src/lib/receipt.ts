@@ -14,6 +14,8 @@ export interface ParsedReceipt {
   tax_included?: boolean;
   tip?: number;
   total?: number;
+  /** How it was paid, when printed: "ic" = a transit IC card (Suica, PASMO, ICOCA…). */
+  payment?: "card" | "cash" | "ic" | "other";
 }
 
 /** Photo → JPEG at most 1600 px on the long side (small enough to send, big enough to read). */

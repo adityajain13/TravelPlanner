@@ -8,10 +8,11 @@ import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
 import type * as Y from "yjs";
 import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronDown, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
-import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState } from "../lib/trips";
+import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
-import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, settleUp, totals, travelersOf, type Line } from "../lib/budget";
+import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, settleUp, totals, travelersOf, walletRates, type Line } from "../lib/budget";
+import { PrepaidCards, WalletChips } from "./PrepaidCards";
 import { formatShort, todayISO } from "../lib/dates";
 
 export const CAT_COLOR: Record<ExpenseCategory, string> = {
@@ -51,6 +52,7 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
   const fx = useConverter(currency);
   const travelers = travelersOf(state);
   const lines = useMemo(() => budgetLines(state, fx.convert), [state, fx]);
+  const cardRates = useMemo(() => walletRates(state, fx.convert), [state, fx]);
   const { total, unconverted } = totals(lines);
   const [editing, setEditing] = useState<Partial<Expense> | null>(null);
   const [linked, setLinked] = useState<Line | null>(null);
@@ -58,6 +60,8 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
   return (
     <div className="space-y-6 px-2 py-4">
       <BudgetSummary doc={doc} readOnly={readOnly} budget={state.meta.budget} currency={currency} total={total} unconverted={unconverted} />
+
+      <PrepaidCards doc={doc} state={state} readOnly={readOnly} convert={fx.convert} />
 
       <BudgetCharts lines={lines} state={state} currency={currency} />
 
@@ -77,7 +81,7 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
         onLink={setLinked}
       />
 
-      {editing && <ExpenseForm doc={doc} travelers={travelers} initial={editing} onClose={() => setEditing(null)} />}
+      {editing && <ExpenseForm doc={doc} travelers={travelers} initial={editing} wallets={state.meta.wallets} cardRates={cardRates} tripCurrency={currency} onClose={() => setEditing(null)} />}
       {linked && (
         <ExpenseForm
           doc={doc}
@@ -380,7 +384,7 @@ function ReceiptRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{line.title}</span>
           <span className="block truncate text-xs text-muted">
-            {[line.date && formatShort(line.date), stop?.name, e.receipt?.items.length ? `${e.receipt.items.length} items` : "", travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
+            {[line.date && formatShort(line.date), stop?.name, e.receipt?.items.length ? `${e.receipt.items.length} items` : "", e.wallet, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
           </span>
         </span>
         <span className="text-right">
@@ -510,7 +514,7 @@ function ExpenseRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{line.title}</p>
         <p className="text-xs text-muted">
-          {[line.date && formatShort(line.date), CATEGORY_LABEL[line.category], travelers.length > 1 && `${line.paidBy} paid`, line.fromReservation && "from reservation", line.fromItem && "from itinerary"]
+          {[line.date && formatShort(line.date), CATEGORY_LABEL[line.category], line.expense?.wallet, travelers.length > 1 && `${line.paidBy} paid`, line.fromReservation && "from reservation", line.fromItem && "from itinerary"]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -549,7 +553,27 @@ const BOX = "rounded-2xl border border-line bg-bg";
  * right here. For a cost that lives on a stop or reservation (`linked`), the amount is edited
  * there; this sets its category and split.
  */
-export function ExpenseForm({ doc, travelers, initial, linked, onClose }: { doc: Y.Doc; travelers: string[]; initial: Partial<Expense>; linked?: Line; onClose: () => void }) {
+export function ExpenseForm({
+  doc,
+  travelers,
+  initial,
+  linked,
+  wallets = [],
+  cardRates,
+  tripCurrency,
+  onClose,
+}: {
+  doc: Y.Doc;
+  travelers: string[];
+  initial: Partial<Expense>;
+  linked?: Line;
+  /** The trip's prepaid cards (not for a stop's or reservation's cost). */
+  wallets?: Wallet[];
+  /** Trip currency per unit of each card's currency. */
+  cardRates?: Map<string, number>;
+  tripCurrency?: string;
+  onClose: () => void;
+}) {
   const [e, setE] = useState<Partial<Expense>>({ splitWith: travelers, ...initial });
   const [view, setView] = useState<"form" | "category">("form");
   const [people, setPeople] = useState(travelers);
@@ -560,6 +584,10 @@ export function ExpenseForm({ doc, travelers, initial, linked, onClose }: { doc:
   const cat = (e.category ?? "other") as ExpenseCategory;
   const per = e.amount && split.length ? e.amount / split.length : 0;
   const payer = e.paidBy ?? people[0];
+  // A card pays in its own currency, and whoever owns it is the payer
+  const card = linked ? undefined : wallets.find((w) => w.name === e.wallet);
+  const cardRate = card ? cardRates?.get(card.name) : undefined;
+  const pickCard = (w?: Wallet) => set(w ? { wallet: w.name, paidBy: w.owner, currency: w.currency, ...(mode === "none" ? { splitWith: [w.owner] } : {}) } : { wallet: undefined });
 
   const save = () => {
     const splitWith = everyone ? undefined : split;
@@ -601,7 +629,22 @@ export function ExpenseForm({ doc, travelers, initial, linked, onClose }: { doc:
 
             <DescriptionField title={e.title} linked={!!linked} set={set} />
 
-            <PaidByRow payer={payer} people={people} onPick={(t) => set({ paidBy: t, ...(mode === "none" ? { splitWith: [t] } : {}) })} />
+            {!linked && wallets.length > 0 && (
+              <div className={`${BOX} px-4 py-3`}>
+                <p className="mb-2 text-[15px] font-bold">Paid with</p>
+                <WalletChips wallets={wallets} value={e.wallet} onPick={pickCard} />
+                {card && cardRate != null && !!e.amount && e.currency === card.currency && tripCurrency && (
+                  <p className="mt-2 text-[12px] text-muted tabular-nums">About {formatMoney(e.amount * cardRate, tripCurrency)} at the card's rate</p>
+                )}
+              </div>
+            )}
+
+            <PaidByRow
+              payer={payer}
+              people={people}
+              onPick={(t) => set({ paidBy: t, ...(mode === "none" ? { splitWith: [t] } : {}) })}
+              card={card?.name}
+            />
 
             <SplitBlock
               doc={doc}
@@ -703,7 +746,17 @@ function DescriptionField({ title, linked, set }: { title?: string; linked: bool
   );
 }
 
-function PaidByRow({ payer, people, onPick }: { payer: string; people: string[]; onPick: (t: string) => void }) {
+function PaidByRow({ payer, people, onPick, card }: { payer: string; people: string[]; onPick: (t: string) => void; card?: string }) {
+  // Paid with a prepaid card: the card's owner pays, so there's nothing to pick
+  if (card)
+    return (
+      <div className={`${BOX} flex items-center justify-between gap-3 px-4 py-3`}>
+        <span className="text-[15px] font-bold">Paid by</span>
+        <span className="flex items-center gap-2 text-[15px]">
+          <Avatar name={payer} /> {payer} <span className="text-[13px] text-muted">· {card} card</span>
+        </span>
+      </div>
+    );
   return (
     <div className={`${BOX} flex items-center justify-between gap-3 px-4 py-3`}>
       <span className="text-[15px] font-bold">Paid by</span>

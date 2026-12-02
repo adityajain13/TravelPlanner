@@ -97,6 +97,8 @@ export interface TripMeta {
   travelMode?: import("./routing").TravelMode;
   /** Budget: everything is totalled in this currency (ISO code, e.g. "CAD"). */
   currency?: string;
+  /** Prepaid travel cards (Suica, PASMO…) loaded with money and paid with, by name. */
+  wallets?: Wallet[];
   budget?: number;
   /** People splitting costs; the first is "you". */
   travelers?: string[];
@@ -116,6 +118,15 @@ export interface TripMeta {
   collapsed?: string[];
   /** Planning, booked or done. Unset: done once the end date has passed (see statusOf). */
   status?: TripStatus;
+}
+
+/** A prepaid stored-value card: loaded with top-ups, then paid with (see budget.walletSummary). */
+export interface Wallet {
+  name: string;
+  /** The traveller whose card it is (their money; the payer of anything paid with it). */
+  owner: string;
+  /** Currency the card holds, e.g. "JPY". */
+  currency: string;
 }
 
 export type ReservationType = "flight" | "lodging" | "car" | "train" | "restaurant" | "other";
@@ -153,6 +164,11 @@ export interface Reservation extends CostSplit {
   traveler?: string;
   /** The forwarded email (inbox row) this came from, so deleting the email can remove it. */
   inboxId?: string;
+  /** Set when an email updated this booking: when, and what changed (shown as "Updated" until "Got it"). */
+  changedAt?: number;
+  lastChanges?: { label: string; from: string; to: string }[];
+  /** Set on a booking the user kept beside the older one it looked like a duplicate of. */
+  notDuplicateOf?: string;
   /** Imported notes put into the standard layout (1 = done; never retried). */
   notesTidy?: number;
   /** Live flight status (filled in on travel days when a flight-status key is set). Local times "YYYY-MM-DDTHH:MM". */
@@ -220,6 +236,10 @@ export interface Expense {
   charged?: number;
   /** Currency of `charged`; defaults to the trip currency. */
   chargedCurrency?: string;
+  /** "topup": money loaded onto a prepaid card (not spending). "adjust": balance correction for untracked taps. */
+  walletKind?: "topup" | "adjust";
+  /** The prepaid card this was paid with (or, for a top-up, loaded onto), e.g. "Suica". Missing = credit card / cash. */
+  wallet?: string;
   createdAt: number;
 }
 
@@ -444,6 +464,22 @@ export function saveReservation(doc: Y.Doc, r: Omit<Reservation, "id" | "created
 export const removeReservation = (doc: Y.Doc, id: string, origin: EditOrigin = ME) =>
   edit(doc, () => doc.getMap("reservations").delete(id), origin);
 
+/** Sets fields on one booking; undefined clears a field. Other fields stay as they are. */
+export const patchReservation = (doc: Y.Doc, id: string, patch: Record<string, unknown>, origin: EditOrigin = ME) =>
+  upsert(doc, "reservations", id, patch, origin);
+
+/** A duplicate merged into the booking it duplicates: the kept one takes the patch, the other goes, in one change. */
+export function mergeReservations(doc: Y.Doc, keepId: string, patch: object, dropId: string, origin: EditOrigin = ME) {
+  edit(
+    doc,
+    () => {
+      upsert(doc, "reservations", keepId, patch as Record<string, unknown>, origin);
+      doc.getMap("reservations").delete(dropId);
+    },
+    origin,
+  );
+}
+
 export function saveExpense(doc: Y.Doc, e: Omit<Expense, "id" | "createdAt"> & { id?: string; createdAt?: number }, origin: EditOrigin = ME) {
   const id = e.id ?? nanoid(10);
   upsert(doc, "expenses", id, { ...e, createdAt: e.createdAt ?? Date.now() }, origin);
@@ -452,6 +488,27 @@ export function saveExpense(doc: Y.Doc, e: Omit<Expense, "id" | "createdAt"> & {
 
 export const removeExpense = (doc: Y.Doc, id: string, origin: EditOrigin = ME) =>
   edit(doc, () => doc.getMap("expenses").delete(id), origin);
+
+/* ---- Prepaid cards ---- */
+
+const walletsOf = (doc: Y.Doc): Wallet[] => (doc.getMap("meta").get("wallets") as Wallet[] | undefined) ?? [];
+
+/** Adds a card to the trip. False when the name is empty or already taken. */
+export function addWallet(doc: Y.Doc, w: Wallet, origin: EditOrigin = ME): boolean {
+  const name = w.name.trim();
+  const list = walletsOf(doc);
+  if (!name || list.some((x) => x.name === name)) return false;
+  updateMeta(doc, { wallets: [...list, { ...w, name }] }, origin);
+  return true;
+}
+
+/** Removes a card, but only when no expense or top-up uses it. False when something still does. */
+export function removeWallet(doc: Y.Doc, name: string, origin: EditOrigin = ME): boolean {
+  const used = [...doc.getMap<Y.Map<unknown>>("expenses").values()].some((m) => m.get("wallet") === name);
+  if (used) return false;
+  updateMeta(doc, { wallets: walletsOf(doc).filter((x) => x.name !== name) }, origin);
+  return true;
+}
 
 const byOrder = (a: { order: string }, b: { order: string }) =>
   a.order < b.order ? -1 : a.order > b.order ? 1 : 0;
@@ -822,6 +879,8 @@ export function renameTraveler(doc: Y.Doc, from: string, to: string, origin: Edi
     meta.set("travelers", people.length ? people.map(rn) : [next]);
     const aliases = meta.get("travelerAliases") as Record<string, string> | undefined;
     if (aliases && Object.values(aliases).includes(from)) meta.set("travelerAliases", Object.fromEntries(Object.entries(aliases).map(([k, v]) => [k, rn(v)])));
+    const wallets = walletsOf(doc);
+    if (wallets.some((w) => w.owner === from)) meta.set("wallets", wallets.map((w) => (w.owner === from ? { ...w, owner: next } : w)));
     for (const name of RECORD_MAPS) {
       doc.getMap<Y.Map<unknown>>(name).forEach((m) => {
         const before = m.toJSON() as Rec;

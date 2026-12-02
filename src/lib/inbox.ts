@@ -3,7 +3,7 @@ import { formatMoney } from "./fx";
 import { locateBooking } from "./locate";
 import { parseISODate } from "./dates";
 import { dtf } from "./intl";
-import { travelerKey, type Item, type Reservation, type ReservationType } from "./trips";
+import { matchTraveler, travelerKey, type Item, type Reservation, type ReservationType } from "./trips";
 
 export interface Booking {
   type: "flight" | "hotel" | "train" | "bus" | "car" | "restaurant" | "activity" | "other";
@@ -127,17 +127,21 @@ function placeCode(s?: string) {
   return iata ? iata[1].toUpperCase() : t.split(/[\s,(]+/)[0].toUpperCase();
 }
 
-/** Two passengers' bookings under one confirmation stay apart ("Aditya" and "Aditya Jain" count as one person). */
-function sameTraveler(a?: string, b?: string) {
-  if (!a || !b) return true;
-  const ka = travelerKey(a);
-  const kb = travelerKey(b);
-  if (!ka || !kb) return true;
-  const inside = (x: string, y: string) => x.split(" ").every((w) => y.split(" ").includes(w));
-  return inside(ka, kb) || inside(kb, ka);
+/**
+ * Two passengers' bookings under one confirmation stay apart. Both names are resolved to the
+ * trip's people first ("ADITYA JAIN" → "Me"); a name that isn't one of them filters nothing.
+ */
+function sameTraveler(b: Booking, r: Reservation, travelers: string[], aliases: Record<string, string>) {
+  const tripPerson = (raw?: string) => {
+    const m = matchTraveler(raw, travelers, aliases);
+    return m && travelers.includes(m) ? m : undefined;
+  };
+  const want = tripPerson(b.traveler);
+  if (!want || !r.traveler) return true;
+  return (tripPerson(r.traveler) ?? r.traveler) === want;
 }
 
-const sameRoute = (r: Reservation, b: Booking) => {
+const sameRoute = (r: Reservation, b: { from?: string; to?: string }) => {
   const from = placeCode(r.from);
   const to = placeCode(r.to);
   return !!from && !!to && from === placeCode(b.from) && to === placeCode(b.to);
@@ -163,16 +167,61 @@ function looseMatch(b: Booking, title: string, type: ReservationType, r: Reserva
  * The trip booking an imported one is about (same confirmation, same flight/route, same day), if any.
  * Multi-leg flights and return trips share one confirmation, so with several under it the route or day picks the leg.
  */
-export function matchExisting(b: Booking, reservations: Reservation[]): Reservation | undefined {
+export function matchExisting(b: Booking, reservations: Reservation[], travelers: string[] = [], aliases: Record<string, string> = {}): Reservation | undefined {
   const type = reservationTypeFor(b);
   if (!type) return undefined;
-  const candidates = reservations.filter((r) => r.type === type && sameTraveler(b.traveler, r.traveler));
+  const candidates = reservations.filter((r) => r.type === type && sameTraveler(b, r, travelers, aliases));
   const conf = normConf(b.confirmation);
   const shared = conf ? candidates.filter((r) => normConf(r.confirmation) === conf) : [];
   const hit = shared.length === 1 ? shared[0] : shared.find((r) => sameRoute(r, b)) ?? shared.find((r) => !!r.startDate && r.startDate === b.start_date);
   if (hit) return hit;
   const title = cleanTitle(b.title, b.confirmation).title;
-  return candidates.find((r) => (!conf || !normConf(r.confirmation)) && looseMatch(b, title, type, r));
+  const strict = candidates.find((r) => (!conf || !normConf(r.confirmation)) && looseMatch(b, title, type, r));
+  if (strict || (b.change !== "update" && b.change !== "cancel")) return strict;
+  return changedMatch(b, title, type, candidates, shared);
+}
+
+const DAY_MS = 86_400_000;
+/** Days between two ISO dates (Infinity when either is missing). */
+const dayGap = (a?: string, b?: string) => (a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / DAY_MS : Infinity);
+/** The booking whose start is nearest the date. */
+const nearestTo = (list: Reservation[], date?: string) => list.reduce((best, r) => (dayGap(r.startDate, date) < dayGap(best.startDate, date) ? r : best));
+
+/**
+ * Looser rules for an email that changes or cancels a booking, when the strict ones found nothing:
+ * the same flight or train number within three days, else the same confirmation (same route, or the nearest day).
+ * Candidates are already of the same type and traveller.
+ */
+function changedMatch(b: Booking, title: string, type: ReservationType, candidates: Reservation[], shared: Reservation[]): Reservation | undefined {
+  if (type === "flight" || type === "train") {
+    const train = type === "train";
+    const n = numberOf(title, train);
+    const near = n ? candidates.filter((r) => numberOf(r.title, train) === n && dayGap(r.startDate, b.start_date) <= 3) : [];
+    if (near.length) return nearestTo(near, b.start_date);
+  }
+  if (shared.length) return shared.find((r) => sameRoute(r, b)) ?? nearestTo(shared, b.start_date);
+  return undefined;
+}
+
+/**
+ * The older booking a newer one duplicates (a forwarded change imported as a new booking): same type
+ * and traveller, and either the same confirmation with the same route or the same flight/train number
+ * within three days. Null when the user kept both.
+ */
+export function duplicateOf(r: Reservation, all: Reservation[]): Reservation | undefined {
+  const type = r.type;
+  const conf = normConf(r.confirmation);
+  const train = type === "train";
+  const number = type === "flight" || type === "train" ? numberOf(r.title, train) : undefined;
+  return all.find(
+    (o) =>
+      o.id !== r.id &&
+      o.id !== r.notDuplicateOf &&
+      o.type === type &&
+      o.createdAt < r.createdAt &&
+      (!o.traveler || !r.traveler || travelerKey(o.traveler) === travelerKey(r.traveler)) &&
+      ((!!conf && normConf(o.confirmation) === conf && sameRoute(o, r)) || (!!number && numberOf(o.title, train) === number && dayGap(o.startDate, r.startDate) <= 3)),
+  );
 }
 
 export interface BookingChange {
