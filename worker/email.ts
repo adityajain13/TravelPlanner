@@ -358,3 +358,40 @@ function capBytes(s: string | undefined, max: number): string | null {
   const bytes = new TextEncoder().encode(s);
   return bytes.byteLength <= max ? s : new TextDecoder().decode(bytes.slice(0, max)).replace(/\uFFFD+$/, "");
 }
+
+/**
+ * Runs extraction again on a kept email whose bookings were deleted, and saves the bookings as pending
+ * inbox rows linked to the same mail. The caller has checked the mail and trip access. Returns how many
+ * bookings were saved. No receipt is sent.
+ */
+export async function reimportMail(env: Env, owner: string, mailId: string, tripId: string | null): Promise<number> {
+  const row = await env.DB.prepare("SELECT id, subject, sender, html, text, archived FROM mail WHERE id = ? AND owner = ?")
+    .bind(mailId, owner)
+    .first<{ id: string; subject: string | null; sender: string | null; html: string | null; text: string | null; archived: number }>();
+  if (!row) throw new Error("Mail not found");
+  if (!env.ANTHROPIC_API_KEY) throw new Error("Email import isn't set up yet: the Worker has no ANTHROPIC_API_KEY secret.");
+
+  // Archived mail was moved to R2 by the daily archive (worker/archive.ts)
+  let content: { html: string | null; text: string | null } = { html: row.html, text: row.text };
+  if (row.archived) {
+    const obj = await env.ARCHIVE.get(`mail/${row.id}.json`);
+    if (!obj) throw new Error("The original email is no longer kept.");
+    content = (await obj.json()) as typeof content;
+  }
+  const subject = row.subject ?? "";
+  const body = (content.text?.trim() || htmlToText(content.html ?? "")).trim();
+  const sender = row.sender ?? owner;
+
+  // Same trip choice as handleEmail: the pinned trip, or the owner's trips to match against
+  const pinned = tripId ? await env.DB.prepare("SELECT id, COALESCE(title, '') AS title, destination, start_date, end_date FROM trips WHERE id = ?").bind(tripId).first<TripRow>() : null;
+  const trips = pinned ? [pinned] : await tripsFor(env, owner, sender, undefined);
+
+  const out = await extract(env, subject, body, trips);
+  if (pinned) out.trip_id = pinned.id;
+  out.bookings = evenGroupCosts(splitPassengers(out.bookings, await tripPeople(env, out.trip_id)));
+  if (!out.bookings.length) return 0;
+
+  await saveBookings(env, owner, sender, subject, out, row.id);
+  if (out.trip_id) await env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(out.trip_id)).signal("inbox").catch(() => undefined);
+  return out.bookings.length;
+}

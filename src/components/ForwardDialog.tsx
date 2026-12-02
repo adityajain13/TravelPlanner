@@ -1,8 +1,8 @@
 import { dtf } from "../lib/intl";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, Check, Copy, Loader2, Mail, Plus, Trash2, UserPlus, X } from "lucide-react";
-import { deleteInbox, fetchInboxHistory, fetchSenders, saveSenders, type InboxItem } from "../lib/inbox";
+import { ArrowLeft, Check, ChevronDown, Copy, Loader2, Mail, Plus, RotateCcw, Trash2, UserPlus, X } from "lucide-react";
+import { deleteInbox, fetchDeletedMail, fetchInboxHistory, fetchSenders, reimportMail, saveSenders, type DeletedMail, type InboxItem } from "../lib/inbox";
 import { BOOKING_ICON } from "./InboxPanel";
 import { askConfirm } from "./ConfirmDialog";
 
@@ -37,6 +37,12 @@ export function ForwardDialog({
   const [items, setItems] = useState<InboxItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  // Kept emails whose bookings were deleted (null while loading); the ones imported again this session stay listed
+  const [deleted, setDeleted] = useState<DeletedMail[] | null>(null);
+  const [deletedError, setDeletedError] = useState<string | null>(null);
+  const [imported, setImported] = useState<DeletedMail[]>([]);
+  const [again, setAgain] = useState<string | null>(null);
+  const [againErr, setAgainErr] = useState<Record<string, string>>({});
   const remove = async (g: EmailGroup) => {
     const added = g.rows.filter((r) => r.status === "added").length;
     if (!(await askConfirm({ title: `Delete "${g.subject || "this email"}"?`, body: added ? `The ${added} booking${added > 1 ? "s" : ""} it added ${added > 1 ? "are" : "is"} removed from the trip too.` : undefined }))) return;
@@ -45,6 +51,7 @@ export function ForwardDialog({
       onDeleteEmail?.(g.rows);
       await Promise.all(g.rows.map((r) => deleteInbox(r.id)));
       setItems((xs) => xs?.filter((x) => !g.rows.some((r) => r.id === x.id)) ?? null);
+      setDeleted(null); // reload: this email is now in the deleted list
     } catch {
       setError(navigator.onLine ? "Couldn't delete that email." : "You're offline.");
     } finally {
@@ -60,6 +67,30 @@ export function ForwardDialog({
       .then(setItems)
       .catch((e) => setError(e?.status === 401 ? "Sign in as the trip owner to see forwarded emails." : navigator.onLine ? "Couldn't load your emails." : "You're offline."));
   }, [view, items]);
+
+  useEffect(() => {
+    if (view !== "history" || deleted) return;
+    fetchDeletedMail(tripId)
+      .then(setDeleted)
+      .catch(() => setDeletedError(navigator.onLine ? "Couldn't load deleted emails." : "You're offline."));
+  }, [view, deleted, tripId]);
+
+  const importAgain = async (d: DeletedMail) => {
+    setAgain(d.id);
+    setAgainErr(({ [d.id]: _, ...rest }) => rest);
+    try {
+      const saved = await reimportMail(d.id, tripId);
+      if (!saved) throw new Error("No booking found in that email.");
+      setImported((xs) => [d, ...xs.filter((x) => x.id !== d.id)]);
+      // Both lists refresh: the email is back in the imported list, and out of the deleted one
+      await Promise.all([fetchInboxHistory().then(setItems), fetchDeletedMail(tripId).then(setDeleted)]).catch(() => undefined);
+    } catch (e) {
+      const msg = (e as { status?: number }).status ? (e as Error).message : navigator.onLine ? "Couldn't import that email." : "You're offline.";
+      setAgainErr((x) => ({ ...x, [d.id]: msg }));
+    } finally {
+      setAgain(null);
+    }
+  };
 
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -94,6 +125,16 @@ export function ForwardDialog({
           deleting={deleting}
           onBack={initialView === "forward" ? () => setView("forward") : undefined}
           onDeleteGroup={onDeleteEmail ? remove : undefined}
+          footer={
+            <DeletedEmails
+              rows={[...imported, ...(deleted ?? []).filter((d) => !imported.some((i) => i.id === d.id))]}
+              importedIds={new Set(imported.map((i) => i.id))}
+              again={again}
+              errors={againErr}
+              loadError={deletedError}
+              onImport={importAgain}
+            />
+          }
         />
       )}
     </DialogShell>
@@ -167,6 +208,7 @@ function HistoryPane({
   deleting,
   onBack,
   onDeleteGroup,
+  footer,
 }: {
   tripId?: string;
   scope: "trip" | "all";
@@ -176,6 +218,7 @@ function HistoryPane({
   deleting: string | null;
   onBack?: () => void;
   onDeleteGroup?: (g: EmailGroup) => void;
+  footer?: React.ReactNode;
 }) {
   return (
     <>
@@ -190,6 +233,7 @@ function HistoryPane({
       {tripId && <p className="mt-1 text-[13px] text-muted">Emails for this trip. Ones that didn't match a trip are on the home screen.</p>}
       <div className="-mx-2 mt-4 min-h-0 overflow-y-auto px-2">
         <EmailList error={error} items={items} shown={shown} scope={scope} tripId={tripId} deleting={deleting} onDeleteGroup={onDeleteGroup} />
+        {footer}
       </div>
     </>
   );
@@ -250,7 +294,7 @@ function EmailGroupCard({ g, deleting, onDelete }: { g: EmailGroup; deleting: bo
             disabled={deleting}
             onClick={onDelete}
             className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-danger disabled:opacity-50"
-            title="Delete this email and what it added"
+            title="Delete this email and what it added (it can be imported again later)"
             aria-label="Delete email"
           >
             {deleting ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
@@ -279,6 +323,66 @@ function BookingRow({ it }: { it: InboxItem }) {
       </span>
       <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.label}</span>
     </li>
+  );
+}
+
+/** Emails whose bookings were deleted: collapsed by default, each can be imported again. */
+function DeletedEmails({
+  rows,
+  importedIds,
+  again,
+  errors,
+  loadError,
+  onImport,
+}: {
+  rows: DeletedMail[];
+  importedIds: Set<string>;
+  again: string | null;
+  errors: Record<string, string>;
+  loadError: string | null;
+  onImport: (d: DeletedMail) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!rows.length && !loadError) return null;
+  return (
+    <div className="mt-5 border-t border-line pt-4">
+      {rows.length > 0 && (
+        <>
+          <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-2 text-left text-[15px] font-bold">
+            <ChevronDown className={`size-4 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+            Deleted emails ({rows.length})
+          </button>
+          {open && (
+            <ul className="mt-3 space-y-2">
+              {rows.map((d) => {
+                const done = importedIds.has(d.id);
+                return (
+                  <li key={d.id} className="flex items-start gap-3 rounded-2xl border border-line bg-bg p-3.5">
+                    <Mail className="mt-0.5 size-5 shrink-0 text-muted" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[15px] font-bold">{d.subject || "(no subject)"}</p>
+                      <p className="text-[12px] text-muted">Received {whenLabel(d.received_at)}</p>
+                      {done && <p className="mt-1 text-[12px] text-muted">Imported again — check the review list</p>}
+                      {errors[d.id] && <p className="mt-1 text-[12px] text-danger">{errors[d.id]}</p>}
+                    </div>
+                    {!done && (
+                      <button
+                        disabled={again !== null}
+                        onClick={() => onImport(d)}
+                        className="flex shrink-0 items-center gap-1.5 rounded-full border border-accent/50 px-3 py-1.5 text-[13px] font-bold text-accent hover:bg-accent/10 disabled:opacity-50"
+                      >
+                        {again === d.id ? <Loader2 className="size-4 animate-spin" /> : <RotateCcw className="size-4" />} Import again
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
+      )}
+      {loadError && <p className="text-[13px] text-danger">{loadError}</p>}
+    </div>
   );
 }
 

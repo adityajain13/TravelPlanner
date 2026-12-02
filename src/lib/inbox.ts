@@ -49,6 +49,22 @@ export const fetchInboxHistory = () => api<{ items: InboxItem[] }>("/inbox?all=1
 
 export const fetchInbox = () => api<{ items: InboxItem[] }>("/inbox").then((r) => r.items);
 
+/** An original email whose bookings were deleted, so it can be imported again. */
+export interface DeletedMail {
+  id: string;
+  subject: string | null;
+  sender: string | null;
+  received_at: number;
+}
+
+/** Kept emails from the last 90 days with nothing left in the trip's inbox, newest first. */
+export const fetchDeletedMail = (tripId?: string) =>
+  api<{ items: DeletedMail[] }>(`/inbox/deleted${tripId ? `?trip=${encodeURIComponent(tripId)}` : ""}`).then((r) => r.items);
+
+/** Runs the import again on a kept email; resolves to how many bookings were saved for review. */
+export const reimportMail = (mailId: string, tripId?: string) =>
+  api<{ saved: number }>(`/inbox/reimport/${mailId}`, { method: "POST", body: JSON.stringify({ trip_id: tripId ?? null }) }).then((r) => r.saved);
+
 export const patchInbox = (id: string, body: { status?: "added" | "dismissed"; trip_id?: string | null }) =>
   api(`/inbox/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 

@@ -1,5 +1,6 @@
 import { getSession } from "./auth";
 import { API, error, json, type Env } from "./util";
+import { reimportMail } from "./email";
 
 /*
  *   GET   /api/inbox          pending bookings imported from email
@@ -7,6 +8,8 @@ import { API, error, json, type Env } from "./util";
  *   PATCH /api/inbox/:id      {status?: "added" | "dismissed" | "pending", trip_id?: string | null}
  *   DELETE /api/inbox/:id     forget a forwarded booking entirely
  *   GET   /api/inbox/:id/mail the original email it came from (kept since mail storage began)
+ *   GET   /api/inbox/deleted           kept emails from the last 90 days with no inbox rows left (deleted), newest first
+ *   POST  /api/inbox/reimport/:mailId  {trip_id?} run the import again on a kept email → {saved}
  */
 /** Trips the user can edit without owning them (a bound email parameter). */
 const EDITABLE = "SELECT trip_id FROM trip_members WHERE email = ? AND role = 'edit'";
@@ -17,6 +20,8 @@ export async function handleInbox(req: Request, env: Env, url: URL): Promise<Res
   if (!session) return error(401, "Not logged in");
   const [id = "", sub] = url.pathname.slice(`${API}/inbox/`.length).split("/");
   if (sub === "mail" && id && req.method === "GET") return inboxMail(env, session.email, id);
+  if (id === "deleted" && !sub && req.method === "GET") return deletedMail(env, session.email);
+  if (id === "reimport" && sub && req.method === "POST") return reimport(req, env, session.email, sub);
   if (sub) return error(404, "Not found");
 
   if (!id && req.method === "GET") {
@@ -50,6 +55,39 @@ export async function handleInbox(req: Request, env: Env, url: URL): Promise<Res
     return json({ ok: true });
   }
   return error(404, "Not found");
+}
+
+/** Kept emails whose inbox rows were all deleted, from the last 90 days. The trip id is accepted for symmetry; mail has no trip. */
+async function deletedMail(env: Env, email: string): Promise<Response> {
+  const since = Date.now() - 90 * 86_400_000;
+  const { results } = await env.DB.prepare(
+    `SELECT id, subject, sender, received_at FROM mail
+      WHERE owner = ? AND received_at > ? AND NOT EXISTS (SELECT 1 FROM inbox WHERE mail_id = mail.id)
+      ORDER BY received_at DESC LIMIT 50`,
+  )
+    .bind(email, since)
+    .all<{ id: string; subject: string | null; sender: string | null; received_at: number }>();
+  return json({ items: results });
+}
+
+/** Runs the import again on a kept email (its bookings were deleted), for one trip or the owner's trips. */
+async function reimport(req: Request, env: Env, email: string, mailId: string): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { trip_id?: string | null };
+  const mail = await env.DB.prepare("SELECT 1 FROM mail WHERE id = ? AND owner = ?").bind(mailId, email).first();
+  if (!mail) return error(404, "Not found");
+  if (body.trip_id) {
+    const own = await env.DB.prepare(`SELECT 1 FROM trips WHERE id = ? AND (owner = ? OR id IN (${EDITABLE}))`).bind(body.trip_id, email, email).first();
+    if (!own) return error(403, "Not your trip");
+  }
+  // Each run calls Claude: one per mail a minute
+  const recent = await env.DB.prepare("SELECT 1 FROM inbox WHERE mail_id = ? AND created_at > ? LIMIT 1").bind(mailId, Date.now() - 60_000).first();
+  if (recent) return error(429, "Imported a moment ago. Wait a minute and try again.");
+  try {
+    return json({ saved: await reimportMail(env, email, mailId, body.trip_id ?? null) });
+  } catch (e) {
+    console.error("reimport failed", e);
+    return error(502, (e as Error).message || "Couldn't import that email.");
+  }
 }
 
 /** The forwarded email behind a booking: anyone who can see the booking (owner, trip editor, or the forwarder). */
