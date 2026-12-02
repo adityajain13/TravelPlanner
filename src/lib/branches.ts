@@ -1,4 +1,5 @@
 import type { Item } from "./trips";
+import { chipPin, numberedChip, placeChips, type DayChip } from "./dayChips";
 
 /*
  * Days where the group splits up. A place can be for some people only (`who`); no `who` = everyone.
@@ -118,22 +119,32 @@ function columnsOf(run: Item[], people: string[]): { who: string[]; items: Item[
 }
 
 /**
- * Number label per item id (absent = no number). Everyone: a split run's columns each number on from
- * where everyone left off, and the next shared stop follows the longest column. `viewing`: only that
- * person's stops are counted, in list order.
+ * Number label per item id, and per booking's pin id (`res:…`, see chipPin), absent = no number.
+ * Everyone: a split run's columns each number on from where everyone left off, and the next shared
+ * stop follows the longest column. A booking is numbered just before the stop it's placed before;
+ * one placed inside a split run is numbered after that run. `viewing`: only that person's stops are
+ * counted, in list order, and every booking is numbered.
  */
-export function stopLabels(items: Item[], people: string[], viewing?: string): Map<string, string> {
+export function stopLabels(items: Item[], people: string[], viewing?: string, chips: DayChip[] = []): Map<string, string> {
   const labels = new Map<string, string>();
+  const placed = placeChips(chips.filter(numberedChip), items);
   let n = 0;
-  if (viewing) {
-    for (const it of items) if (isNumbered(it) && goesTo(it, viewing)) labels.set(it.id, String(++n));
-    return labels;
-  }
-  for (const seg of segmentsOf(items, people)) {
+  const bookings = (slot: number) => {
+    for (const c of placed.get(slot) ?? []) labels.set(chipPin(c)!.id, String(++n));
+  };
+  const counted = (it: Item) => isNumbered(it) && (!viewing || goesTo(it, viewing));
+  const segs: Segment[] = viewing ? [{ kind: "shared", items }] : segmentsOf(items, people);
+  let at = 0; // index in `items` of the segment's first item
+  for (const seg of segs) {
     if (seg.kind === "shared") {
-      for (const it of seg.items) if (isNumbered(it)) labels.set(it.id, String(++n));
+      for (const it of seg.items) {
+        bookings(at++);
+        if (counted(it)) labels.set(it.id, String(++n));
+      }
       continue;
     }
+    const size = seg.columns.reduce((k, col) => k + col.items.length, 0);
+    bookings(at); // before the branches' first stop, with the shared stops above
     let longest = 0;
     for (const col of seg.columns) {
       let c = n;
@@ -141,7 +152,10 @@ export function stopLabels(items: Item[], people: string[], viewing?: string): M
       longest = Math.max(longest, c - n);
     }
     n += longest;
+    for (let k = at + 1; k < at + size; k++) bookings(k); // inside the run: after the branches
+    at += size;
   }
+  bookings(items.length);
   return labels;
 }
 

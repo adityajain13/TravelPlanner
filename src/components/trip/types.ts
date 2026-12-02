@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type * as Y from "yjs";
 import type { useItinerary } from "../../hooks/useItinerary";
 import type { Contents } from "../Contents";
-import type { dayChips } from "../Reservations";
+import type { dayChips } from "../../lib/dayChips";
 import type { SectionTarget } from "../SectionPicker";
 import type { Reservation, TripMeta, TripState } from "../../lib/trips";
 import type { useUndo } from "../../lib/undo";

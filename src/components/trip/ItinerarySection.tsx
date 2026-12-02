@@ -2,7 +2,7 @@ import type * as Y from "yjs";
 import { AddSection } from "../AddSection";
 import { askConfirm } from "../ConfirmDialog";
 import { Section } from "../Section";
-import { dayChips } from "../Reservations";
+import { dayChips } from "../../lib/dayChips";
 import { receiptsLabel } from "./receiptsLabel";
 import { addPlace, addSection, changeItem, setLegMode, setCollapsed, setMetaEntry } from "../../lib/itemActions";
 import { addItem, moveItems, patchReservation, removeItem, removeList, renameList, updateItem } from "../../lib/trips";

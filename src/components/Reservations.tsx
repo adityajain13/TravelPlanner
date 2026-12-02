@@ -2,7 +2,6 @@ import { dtf } from "../lib/intl";
 import { WalkButton } from "./WalkButton";
 import { walkable } from "../lib/walkTargets";
 import { RichField, RichText } from "./RichText";
-import { airportsNow, flightAirports, localToUtc, travelInstant } from "../lib/airports";
 import { Fragment, useState } from "react";
 import { CurrencySelect } from "./CurrencySelect";
 import { UpdatedPill } from "./ChangedBooking";
@@ -593,88 +592,3 @@ function PersonFields({ p, multi, onPatch }: { p: Person; multi: boolean; onPatc
   );
 }
 
-/** Small chips shown under a day heading for bookings touching that date. */
-/**
- * Chips for the bookings touching a day, in the order they happen: by the time of *that* event
- * (a flight's arrival uses its arrival time). Check-outs open the day and check-ins close it
- * (you check in after the travel that gets you there), "staying at" comes first.
- */
-export interface DayChip {
-  r: Reservation;
-  label: string;
-  at: string;
-  /** The event's clock time, when known (slots the chip between stops). */
-  time?: string;
-  /** What happens: "Departs", "Check-in"… (the card view shows it under the title). */
-  verb: string;
-  /** Clock time to show on the card (check-in/out included). */
-  clock?: string;
-  people?: number;
-  /** Every traveller's copy of this booking (one card for all; their notes, e.g. seats, listed). */
-  copies?: Reservation[];
-}
-
-export function dayChips(reservations: Reservation[], date: string) {
-  // time: the event's real clock time, when known (used to slot the chip between stops)
-  const chips: DayChip[] = [];
-  for (const r of sortReservations(reservations)) {
-    const s = r.startDate;
-    const e = r.endDate;
-    const t = (x?: string) => (x ? ` ${x}` : "");
-    const at = (x?: string, fallback = "12:00") => x ?? fallback;
-    switch (r.type) {
-      case "flight":
-      case "train":
-        if (s === date) chips.push({ r, label: `${r.title} departs${t(r.startTime)}`, at: at(r.startTime), time: r.startTime, verb: "Departs", clock: r.startTime });
-        if (e === date && e !== s) chips.push({ r, label: `${r.title} arrives${t(r.endTime)}`, at: at(r.endTime), time: r.endTime, verb: "Arrives", clock: r.endTime });
-        break;
-      case "lodging":
-        if (s === date) chips.push({ r, label: `Check-in ${r.title}${t(r.startTime)}`, at: "~2" + at(r.startTime), verb: "Check-in", clock: r.startTime });
-        else if (e === date) chips.push({ r, label: `Check-out ${r.title}${t(r.endTime)}`, at: "!" + at(r.endTime, "10:00"), verb: "Check-out", clock: r.endTime });
-        else if (s && e && s < date && date < e) chips.push({ r, label: `Staying at ${r.title}`, at: "!", verb: "Staying" });
-        break;
-      case "car":
-        if (s === date) chips.push({ r, label: `Pick up ${r.title}${t(r.startTime)}`, at: at(r.startTime), time: r.startTime, verb: "Pick up", clock: r.startTime });
-        if (e === date && e !== s) chips.push({ r, label: `Drop off ${r.title}${t(r.endTime)}`, at: at(r.endTime), time: r.endTime, verb: "Drop off", clock: r.endTime });
-        break;
-      default:
-        if (s === date) chips.push({ r, label: `${r.title}${t(r.startTime)}`, at: at(r.startTime), time: r.startTime, verb: r.type === "restaurant" ? "Reservation" : "Booking", clock: r.startTime });
-    }
-  }
-  // "!" sorts before digits (morning hotel), "~" after them (evening check-in)
-  // Real instants where time zones differ: a flight's own airports; other bookings that day use the
-  // zone of the day's first flight airport (Tokyo 18:30 → Calgary 12:30 lands before Calgary 14:30 leaves)
-  const db = airportsNow();
-  const inst = new Map<(typeof chips)[number], number>();
-  let dayZone: { tz?: string; lng: number } | undefined;
-  for (const c of chips) {
-    if (!["flight", "train", "car"].includes(c.r.type)) continue;
-    const dep = c.r.startDate === date && !/ arrives| Drop off/.test(" " + c.label);
-    const ms = travelInstant(c.r, dep ? "dep" : "arr");
-    if (ms != null) inst.set(c, ms);
-    const ends = c.r.type === "flight" && db ? flightAirports(c.r, db) : null;
-    const here = ends ? ends[dep ? 0 : 1] : dep ? c.r.fromAt : c.r.toAt;
-    if (here && !dayZone) dayZone = here;
-  }
-  if (dayZone) for (const c of chips) if (!inst.has(c) && !/^[!~]/.test(c.at)) inst.set(c, localToUtc(date, c.time ?? c.at, dayZone));
-  const rank = (c: (typeof chips)[number]) => (c.at.startsWith("!") ? 0 : c.at.startsWith("~") ? 2 : 1);
-  chips.sort((a, b) => {
-    if (rank(a) !== rank(b)) return rank(a) - rank(b);
-    const x = inst.get(a);
-    const y = inst.get(b);
-    if (x != null && y != null && x !== y) return x - y;
-    return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; // plain code-point order (localeCompare ignores "!"/"~")
-  });
-  // One chip per booking when several travellers each have their own copy
-  const merged: DayChip[] = [];
-  const copies = new Map<string, Reservation[]>();
-  for (const c of chips) copies.set(c.label, [...(copies.get(c.label) ?? []), c.r]);
-  const seen = new Set<string>();
-  for (const c of chips) {
-    if (seen.has(c.label)) continue;
-    seen.add(c.label);
-    const all = copies.get(c.label)!;
-    merged.push(all.length > 1 ? { ...c, label: `${c.label} · ${all.length} people`, people: all.length, copies: all } : { ...c, copies: all });
-  }
-  return merged;
-}

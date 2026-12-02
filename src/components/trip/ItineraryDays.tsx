@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { DndContext, DragOverlay, closestCorners, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { ItemCardDragPreview } from "../ItemCard";
 import { ORPHAN } from "../../lib/itinerary";
-import { stopLabels } from "../../lib/branches";
+import { sectionLabels } from "../../lib/itinerary";
 import { moveItem, type Item } from "../../lib/trips";
 import { ItinerarySection } from "./ItinerarySection";
 import type { PlanContext } from "./types";
@@ -54,7 +54,7 @@ export function ItineraryDays({
             color={sectionOf(dragging.id)?.color ?? "#888"}
             number={(() => {
               const sec = sectionOf(dragging.id);
-              return sec ? stopLabels(sec.items, state.meta.travelers ?? [], viewing).get(dragging.id) : undefined;
+              return sec ? sectionLabels(state, sec, state.meta.travelers ?? [], viewing).get(dragging.id) : undefined;
             })()}
             currency={state.meta.currency ?? "CAD"}
           />

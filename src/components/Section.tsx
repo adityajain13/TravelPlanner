@@ -11,13 +11,14 @@ import { LegChip } from "./LegChip";
 import { formatDistance, formatDuration, type LegState, type TravelMode } from "../lib/routing";
 import type { PlaceResult } from "../lib/photon";
 import { formatDayHeading } from "../lib/dates";
-import { ItemCard } from "./ItemCard";
+import { ItemCard, PinMarker } from "./ItemCard";
 import { ChipScroller } from "./ChipScroller";
 import { WalkButton } from "./WalkButton";
 import { walkable } from "../lib/walkTargets";
 import { fmtTime, TimeField } from "./TimeField";
 import { RichText } from "./RichText";
 import { goesTo, isRideStop, isSplitDay, legsVisibleTo, segmentsOf, stopLabels, withRides, type Segment } from "../lib/branches";
+import { chipPin, hhmm, placeChips, toMin, type DayChip } from "../lib/dayChips";
 import { WhoChips } from "./WhoChips";
 import { PlaceSearch } from "./PlaceSearch";
 import type { SectionTarget } from "./SectionPicker";
@@ -49,7 +50,7 @@ interface Props {
   focused: boolean;
   readOnly?: boolean;
   currency?: string;
-  chips?: { r: Reservation; label: string; at?: string; time?: string; verb?: string; clock?: string; people?: number; copies?: Reservation[] }[];
+  chips?: DayChip[];
   /** Bookings in the day as small pills (default look) or slim cards lined up with the stops. */
   chipStyle?: "pill" | "card";
   /** Incoming leg per item id (days only). */
@@ -144,7 +145,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
   // A split day: the branches side by side, or (viewing one person) just their stops
   const people = info.kind === "day" ? (p.people ?? []) : [];
   const split = isSplitDay(info.items, people);
-  const labels = stopLabels(info.items, people, p.viewing);
+  const labels = stopLabels(info.items, people, p.viewing, p.chips ?? []);
   // Drop-offs and pick-ups sit on the driver's list only (the riders' rows never show them); the real stops keep their indexes
   const shown = withRides(info.items, people).map((it) => (isRideStop(it) ? { ...it, ...info.rideTimes?.get(it.id) } : it));
   const segments: Segment[] = p.viewing
@@ -194,6 +195,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
         item={it}
         idx={idx}
         number={labels.get(it.id)}
+        numbers={labels}
         dimmed={!!p.viewing && it.kind === "place" && !goesTo(it, p.viewing)}
         info={info}
         chipsBefore={chipsAt.get(idx)}
@@ -243,7 +245,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
           const top = chipsAt.get(0)!;
           const gap = gapAbove?.(0, top);
           const rows = (chips: typeof top, insert?: (c: Chip) => ReactNode) => (
-            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} insertBefore={insert} />
+            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} />
           );
           // A day with no stops has all its bookings here: the way to tonight's hotel goes just above the check-in
           const checkIn = info.items.length === 0 && p.legs?.has("end") ? top.filter((c) => c.r.type === "lodging" && c.verb === "Check-in") : [];
@@ -284,7 +286,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
             const gap = gapAbove?.(info.items.length, last ?? []);
             const rows = (chips: NonNullable<typeof last>, insert?: (c: Chip) => ReactNode) => (
               <div className={card ? "pt-1" : "py-1.5"}>
-                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} insertBefore={insert} />
+                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} />
               </div>
             );
             if (!last)
@@ -410,7 +412,7 @@ function LegChips({ legs, id, readOnly, onLegMode }: { legs: Props["legs"]; id: 
   });
 }
 
-/** The bookings lined up in a day: slim cards, or small pills. */
+/** The bookings lined up in a day: slim cards, or small pills. A numbered booking has its stop pin, as the stops do. */
 function BookingRows({
   chips,
   card,
@@ -422,6 +424,8 @@ function BookingRows({
   walkOn,
   onToggleWalk,
   insertBefore,
+  numbers,
+  color,
 }: {
   chips: Chips;
   card: boolean;
@@ -434,21 +438,33 @@ function BookingRows({
   onToggleWalk?: (id: string) => void;
   /** The "+" above a booking; drawn above its leg chips so the legs stay on the booking. */
   insertBefore?: (c: Chip) => ReactNode;
+  /** The day's numbers (by stop id and booking pin id); a numbered booking shows its pin. */
+  numbers?: Map<string, string>;
+  /** The day's colour (its stop pins'). */
+  color: string;
 }) {
   const onGotIt = useContext(GotItContext) ?? undefined;
+  const numberOf = (c: Chip) => numbers?.get(chipPin(c)?.id ?? "");
   return card ? (
     <div className="space-y-0.5">
       {chips.map((c, i) => {
         const depKey = c.r.type === "flight" && c.r.startDate === date ? `dep:${c.r.title}|${c.r.startDate}` : "";
         const viaKey = viaKeyOf(c, legs);
+        const n = numberOf(c);
         return (
           <div key={`${c.r.id}-${i}`}>
             {insertBefore?.(c)}
             {depKey && <LegChips legs={legs} id={depKey} readOnly={readOnly} onLegMode={onLegMode} />}
             {viaKey && <LegChips legs={legs} id={viaKey} readOnly={readOnly} onLegMode={onLegMode} />}
-            {/* Same columns as a stop: empty pin column, then the card */}
+            {/* Same columns as a stop: the stop's pin (or an empty column), then the card */}
             <div className="flex items-start gap-2 py-1">
-              <div className="w-7 shrink-0" />
+              {n ? (
+                <div className="relative mt-2.5 w-7 shrink-0">
+                  <PinMarker color={color} label={n} />
+                </div>
+              ) : (
+                <div className="w-7 shrink-0" />
+              )}
               <button
                 data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")}
                 onClick={() => onChipClick?.(c.r)}
@@ -481,6 +497,15 @@ function BookingRows({
         // The trip to the airport sits right before the flight it's for
         const depKey = c.r.type === "flight" && c.r.startDate === date ? `dep:${c.r.title}|${c.r.startDate}` : "";
         const viaKey = viaKeyOf(c, legs);
+        const n = numberOf(c);
+        const pill = (
+          <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-muted hover:text-fg">
+            <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
+            {c.label}
+            <LiveTag r={c.r} />
+            <UpdatedPill r={c.r} onGotIt={onGotIt} />
+          </button>
+        );
         return (
           <div key={`${c.r.id}-${i}`} className="flex flex-col items-start gap-1.5">
             {insertBefore?.(c)}
@@ -494,12 +519,15 @@ function BookingRows({
                 <LegChips legs={legs} id={viaKey} readOnly={readOnly} onLegMode={onLegMode} />
               </div>
             )}
-            <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-muted hover:text-fg">
-              <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
-              {c.label}
-              <LiveTag r={c.r} />
-              <UpdatedPill r={c.r} onGotIt={onGotIt} />
-            </button>
+            {/* A numbered booking: its stop pin on the left, in the stops' column */}
+            {n ? (
+              <div className="-ml-6 flex items-center gap-1.5">
+                <PinMarker color={color} label={n} />
+                {pill}
+              </div>
+            ) : (
+              pill
+            )}
           </div>
         );
       })}
@@ -784,6 +812,8 @@ interface StopRowProps extends ItemWiring {
   info: SectionInfo;
   /** Bookings that sit right before this stop. */
   chipsBefore?: Chips;
+  /** The day's numbers (stop ids and booking pin ids), for the bookings before this stop. */
+  numbers?: Map<string, string>;
   card: boolean;
   canInsert: boolean;
   insertAt: GapKey | null;
@@ -794,12 +824,12 @@ interface StopRowProps extends ItemWiring {
 }
 
 /** One stop of a day or list: the bookings before it, the "+" gap (or the insert box), and the card. */
-function StopRow({ item, idx, number, dimmed, info, chipsBefore, card, canInsert, insertAt, setInsertAt, menuAt, setMenuAt, gapAbove, ...p }: StopRowProps) {
+function StopRow({ item, idx, number, dimmed, info, chipsBefore, numbers, card, canInsert, insertAt, setInsertAt, menuAt, setMenuAt, gapAbove, ...p }: StopRowProps) {
   return (
     <div data-item-wrap className="scroll-mt-28">
       {idx > 0 && chipsBefore && (
         <div className={card ? "pt-1" : "pt-2 pb-1"}>
-          <BookingRows chips={chipsBefore} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} insertBefore={gapAbove?.(idx, chipsBefore)} />
+          <BookingRows chips={chipsBefore} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={numbers} color={info.color} insertBefore={gapAbove?.(idx, chipsBefore)} />
         </div>
       )}
       {insertAt === idx ? (
@@ -1115,15 +1145,6 @@ function ColorDot({ color, onPick }: { color: string; onPick: (hex: string | und
   );
 }
 
-const hhmm = (t?: string) => (t && /^\d{1,2}:\d{2}/.test(t) ? t.padStart(5, "0").slice(0, 5) : undefined);
-/** A stop's place in the day: its start time, else its end ("until 3:00"). */
-export const stopTime = (it: Item) => hhmm(it.startTime) ?? hhmm(it.endTime);
-/**
- * Where each booking chip sits among the day's stops (index = before that stop; items.length =
- * after the last). Timed bookings go after the last stop at or before their time, so a 07:30
- * flight follows a stop you leave at 03:00. "Staying at"/check-outs open the day, check-ins close
- * it, and with no timed stops at all everything stays at the top as before.
- */
 /**
  * Each traveller's notes on a shared booking (seat numbers…), one after another with a gap;
  * named when the booking is several people's.
@@ -1161,56 +1182,6 @@ const END_LINES: Record<string, string[]> = {
   "Drop off": ["Drop-off", "Fuel"],
   Arrives: ["Terminal", "Baggage"],
 };
-
-/** Where a booking at time t goes among the stops (index of the stop it sits before; items.length = after all). */
-const toMin = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
-/**
- * Each stop's time in minutes from the day's midnight, carrying on past midnight: a stop at 00:30
- * after one at 21:25 is the next morning (24:30), not the start of the day. A drop of over 6 hours
- * counts as rolling over; smaller ones are just stops typed out of order.
- */
-function dayClock(items: Item[]): (number | null)[] {
-  let last: number | null = null;
-  let carry = 0;
-  return items.map((it) => {
-    const t = stopTime(it);
-    if (!t) return null;
-    let m = toMin(t) + carry;
-    if (last != null && last - m > 6 * 60) (carry += 1440), (m += 1440);
-    last = m;
-    return m;
-  });
-}
-
-export function slotFor(items: Item[], t: string): number {
-  const at = hhmm(t);
-  if (!at) return 0;
-  const times = dayClock(items);
-  const atMin = toMin(at);
-  let i = 0;
-  times.forEach((x, k) => x != null && x <= atMin && (i = k + 1));
-  if (i === 0) {
-    const next = times.findIndex((x) => x != null && x > atMin);
-    i = next < 0 ? items.length : next;
-    // Notes and checklists belong with the stop after them (a link about it, what to bring), so the
-    // booking goes above them, as it already does after a timed stop
-    while (i > 0 && items[i - 1].kind !== "place") i--;
-  }
-  return i;
-}
-
-export function placeChips(chips: NonNullable<Props["chips"]>, items: Item[]) {
-  const at = new Map<number, NonNullable<Props["chips"]>>();
-  const add = (i: number, c: NonNullable<Props["chips"]>[number]) => at.set(i, [...(at.get(i) ?? []), c]);
-  const anyTimed = items.some((it) => stopTime(it));
-  for (const c of chips) {
-    const t = hhmm(c.time);
-    if (c.at?.startsWith("~") && items.length) add(items.length, c);
-    else if (!t || !anyTimed || c.at?.startsWith("!")) add(0, c);
-    else add(slotFor(items, t), c);
-  }
-  return at;
-}
 
 /** `t` moved by d minutes, kept within the day. */
 function shiftTime(t: string, d: number) {

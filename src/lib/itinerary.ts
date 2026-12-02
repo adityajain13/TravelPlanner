@@ -1,6 +1,7 @@
 import type { Bookend } from "../components/DayCompare";
 import type { Pin, Route } from "../components/TripMap";
-import { slotFor, stopTime, type SectionInfo } from "../components/Section";
+import type { SectionInfo } from "../components/Section";
+import { carSameSpot, chipPin, dayChips, slotFor, stopTime, type DayChip } from "./dayChips";
 import { dayColor, LIST_COLOR } from "./colors";
 import { daysBetween } from "./dates";
 import { flightAirports, flightArc, flightInstant, type Airport, type AirportDb } from "./airports";
@@ -272,17 +273,37 @@ function walkDay(ctx: Ctx, out: ItineraryParts, s: SectionInfo, ghost: boolean) 
 }
 
 /** Numbered pins for a day's (or list's) stops. Stops the viewed person doesn't go to are faded and unnumbered. */
-function stopPins(s: SectionInfo, focus: string | null, people: string[], viewing?: string): Pin[] {
+function stopPins(s: SectionInfo, focus: string | null, people: string[], viewing: string | undefined, chips: DayChip[]): Pin[] {
   const pins: Pin[] = [];
   // Navigation points are pinned but not numbered (absent from the labels)
-  const labels = stopLabels(s.items, people, viewing);
+  const labels = stopLabels(s.items, people, viewing, chips);
   for (const it of s.items) {
     if (it.kind !== "place" || isRideStop(it)) continue;
     const faded = !!viewing && !goesTo(it, viewing);
     if (it.lat != null && it.lng != null && (!focus || s.key === focus))
       pins.push({ id: it.id, lat: it.lat, lng: it.lng, color: faded ? FADED_PIN : s.color, label: faded ? "" : (labels.get(it.id) ?? ""), glyph: it.waypoint ? "waypoint" : undefined, name: it.name, image: it.image?.thumb, unsplash: it.image?.source === "unsplash" ? { name: it.image.authorName ?? "Unknown", author: it.image.author } : undefined });
   }
+  if (!focus || s.key === focus) pins.push(...chipPins(chips, labels, s.color));
   return pins;
+}
+
+/**
+ * A day's bookings on the map: each numbered booking's point, in the day's colour with its number. Bookings
+ * with no number (or no point) get no pin here; bookingPins gives those the plain white one.
+ */
+function chipPins(chips: DayChip[], labels: Map<string, string>, color: string): Pin[] {
+  const out: Pin[] = [];
+  for (const c of chips) {
+    const p = chipPin(c);
+    const label = p && labels.get(p.id);
+    if (p && label && !out.some((x) => x.id === p.id)) out.push({ id: p.id, lat: p.lat, lng: p.lng, color, label, name: p.name });
+  }
+  return out;
+}
+
+/** A section's stop numbers as its list shows them: a day's bookings numbered in with its stops. */
+export function sectionLabels(state: TripState, s: SectionInfo, people: string[], viewing?: string): Map<string, string> {
+  return stopLabels(s.items, people, viewing, s.kind === "day" && s.date ? dayChips(state.reservations, s.date) : []);
 }
 
 /** Grey pin for a stop one person's view leaves out. */
@@ -303,7 +324,7 @@ function bookingPins(state: TripState, pins: Pin[]): Pin[] {
     const glyph = RES_GLYPH[r.type];
     if (r.type === "car" && (r.fromAt || r.toAt)) {
       const { fromAt, toAt } = r;
-      const sameSpot = !!fromAt && !!toAt && Math.hypot((fromAt.lat - toAt.lat) * 111_000, (fromAt.lng - toAt.lng) * 111_000 * Math.cos((fromAt.lat * Math.PI) / 180)) < 200;
+      const sameSpot = carSameSpot(r);
       if (fromAt) add({ id: `res:${r.id}:pick`, lat: fromAt.lat, lng: fromAt.lng, color: "#e8ece9", label: "", glyph, name: `${sameSpot ? "Pick-up & drop-off" : "Pick-up"} · ${r.title}` });
       if (toAt && !sameSpot) add({ id: `res:${r.id}:drop`, lat: toAt.lat, lng: toAt.lng, color: "#e8ece9", label: "", glyph, name: `Drop-off · ${r.title}` });
     } else if (r.lat != null && r.lng != null) add({ id: `res:${r.id}`, lat: r.lat, lng: r.lng, color: "#e8ece9", label: "", glyph, name: r.title });
@@ -328,7 +349,9 @@ export function buildItinerary(state: TripState, opts: { focus: string | null; a
   const out: ItineraryParts = { legs: [], landings: new Map(), bookends: new Map() };
   const pins: Pin[] = [];
   for (const s of sections) {
-    pins.push(...stopPins(s, focus, people, viewing));
+    // A booking on two days (a hotel's check-in and check-out) is one pin: the first day's number and colour
+    for (const p of stopPins(s, focus, people, viewing, s.kind === "day" && s.date ? dayChips(state.reservations, s.date) : []))
+      if (!pins.some((q) => q.id === p.id)) pins.push(p);
     walkDay(ctx, out, s, false);
   }
   // The plans not shown (the day's plan while a draft is up, other drafts)
@@ -567,7 +590,7 @@ export function mergeLegs(direct: Itinerary["legs"], via: ViaResult): Itinerary[
 }
 
 /** Pins (numbered stops + the hotel/airport its legs touch) and routes for one plan of a day. */
-export function planMapData(view: Itinerary, extraPins: Pin[], legResults: Map<string, LegState>, ver: string, items: Item[], color: string, opts: { includeGhost: boolean; numberedPins: boolean; people: string[]; viewing?: string }) {
+export function planMapData(view: Itinerary, extraPins: Pin[], legResults: Map<string, LegState>, ver: string, items: Item[], color: string, opts: { includeGhost: boolean; numberedPins: boolean; people: string[]; viewing?: string; chips?: DayChip[] }) {
   const legs = view.legs.filter((l) => l.ver === ver && (opts.includeGhost || !l.ghost) && visibleTo(l.who, opts.viewing));
   const routes = legs.map((l): Route => {
     const r = legResults.get(l.req.key);
@@ -580,11 +603,13 @@ export function planMapData(view: Itinerary, extraPins: Pin[], legResults: Map<s
   const pins: Pin[] = [];
   if (opts.numberedPins) {
     // Compare: the plan's stops numbered in order, then the hotel / airport its legs touch
-    const labels = stopLabels(items, opts.people);
+    const chips = opts.chips ?? [];
+    const labels = stopLabels(items, opts.people, undefined, chips);
     for (const it of items) {
       if (it.kind !== "place") continue;
       if (it.lat != null && it.lng != null) pins.push({ id: it.id, lat: it.lat, lng: it.lng, color, label: labels.get(it.id) ?? "", glyph: it.waypoint ? "waypoint" : undefined, name: it.name });
     }
+    pins.push(...chipPins(chips, labels, color));
     for (const x of [...view.pins, ...extraPins]) if (atEnd(x) && !pins.some((q) => q.id === x.id)) pins.push(x);
   } else {
     // Travel mode: the day's existing pins (stops, hotel / airport pins at its legs)

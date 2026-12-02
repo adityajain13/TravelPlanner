@@ -7,8 +7,10 @@ import { formatDayHeading } from "../lib/dates";
 import { inkOn } from "../lib/colors";
 import type { SectionInfo } from "./Section";
 import { goesTo, isSplitDay, legsVisibleTo, stopLabels } from "../lib/branches";
+import { chipPin, dayChips, type DayChip } from "../lib/dayChips";
 import { WhoChips } from "./WhoChips";
-import { dayChips, RES_ICON } from "./Reservations";
+import { RES_ICON } from "./Reservations";
+import { PinMarker } from "./ItemCard";
 import { LiveLine } from "./LiveFlight";
 import { fmtTime } from "./TimeField";
 import { RichText, RichLine } from "./RichText";
@@ -79,7 +81,7 @@ export function TravelView(p: Props) {
   const current = isToday ? mine.find((i) => (toMin(i.startTime) ?? 1e9) <= nowMin && nowMin < (toMin(i.endTime) ?? (toMin(i.startTime) ?? 0) + 60)) : undefined;
   const next = isToday ? mine.find((i) => (toMin(i.startTime) ?? -1) > nowMin) : undefined;
   const tonight = p.reservations.find((r) => r.type === "lodging" && r.startDate && r.startDate <= day.date! && (r.endDate ?? r.startDate) > day.date!);
-  const labels = stopLabels(day.items, p.people ?? [], p.viewing);
+  const labels = stopLabels(day.items, p.people ?? [], p.viewing, chips);
   const toggleStop = (id: string) => setOpen((o) => (o === id ? null : id));
   const prevDay = () => (setIdx((i) => i - 1), setOpen(null));
   const nextDay = () => (setIdx((i) => i + 1), setOpen(null));
@@ -106,7 +108,7 @@ export function TravelView(p: Props) {
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-[max(env(safe-area-inset-bottom),1.5rem)]">
         {isToday && (current || next) && <NowNextCard current={current} next={next} legs={legs} />}
-        <BookingCards chips={chips} />
+        <BookingCards chips={chips} numbers={labels} color={day.color} />
         <DayItems day={day} legs={legs} labels={labels} viewing={p.viewing} currentId={current?.id} open={open} onToggle={toggleStop} onToggleCheck={p.onToggleCheck} />
         {tonight && <TonightCard tonight={tonight} />}
       </div>
@@ -216,14 +218,16 @@ function NowNextCard({ current, next, legs }: { current?: Item; next?: Item; leg
   );
 }
 
-/** Today's bookings: what you'll be asked for at the counter. */
-function BookingCards({ chips }: { chips: ReturnType<typeof dayChips> }) {
+/** Today's bookings: what you'll be asked for at the counter. A numbered booking has its stop pin. */
+function BookingCards({ chips, numbers, color }: { chips: DayChip[]; numbers: Map<string, string>; color: string }) {
   if (!chips.length) return null;
+  const numberOf = (c: DayChip) => numbers.get(chipPin(c)?.id ?? "");
   return (
     <div className="space-y-2 px-3 pt-3">
       {chips.map((c, i) => (
         <div key={`${c.r.id}-${i}`} className="rounded-2xl border border-line bg-surface p-3.5">
           <div className="flex items-center gap-3">
+            {numberOf(c) && <PinMarker color={color} label={numberOf(c)} />}
             <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted [&>svg]:size-4">{RES_ICON[c.r.type]}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-[15px] font-bold">{c.r.title}</p>

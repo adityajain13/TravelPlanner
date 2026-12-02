@@ -3,7 +3,7 @@ import type * as Y from "yjs";
 import { PlacePanel, type PanelMode } from "../PlacePanel";
 import type { SectionTarget } from "../SectionPicker";
 import { moveItems, updateItem, type Item, type TripState } from "../../lib/trips";
-import { stopLabels } from "../../lib/branches";
+import { sectionLabels } from "../../lib/itinerary";
 import type { PlanSection, TripPin } from "./types";
 
 /** The place card over the map for the open stop: its details, prev / next stop, moving it between days. */
@@ -59,7 +59,7 @@ export function PlaceCardOverlay({
   })();
   if (!openItem) return null;
   // The number the stop has in the list (a branch's number on a split day)
-  const number = openSection ? stopLabels(openSection.items, people, viewing).get(openItem.id) : undefined;
+  const number = openSection ? sectionLabels(state, openSection, people, viewing).get(openItem.id) : undefined;
   return (
     <PlacePanel
       key={panelMode}
