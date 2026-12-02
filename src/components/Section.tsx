@@ -245,7 +245,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
           const top = chipsAt.get(0)!;
           const gap = gapAbove?.(0, top);
           const rows = (chips: typeof top, insert?: (c: Chip) => ReactNode) => (
-            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} />
+            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} />
           );
           // A day with no stops has all its bookings here: the way to tonight's hotel goes just above the check-in
           const checkIn = info.items.length === 0 && p.legs?.has("end") ? top.filter((c) => c.r.type === "lodging" && c.verb === "Check-in") : [];
@@ -286,7 +286,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
             const gap = gapAbove?.(info.items.length, last ?? []);
             const rows = (chips: NonNullable<typeof last>, insert?: (c: Chip) => ReactNode) => (
               <div className={card ? "pt-1" : "py-1.5"}>
-                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} />
+                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} />
               </div>
             );
             if (!last)
@@ -412,6 +412,20 @@ function LegChips({ legs, id, readOnly, onLegMode }: { legs: Props["legs"]; id: 
   });
 }
 
+/** The drop target of a booking: a stop dropped here is anchored to it (it waits for the booking). */
+// `|<n>` keeps ids unique when one booking shows twice in a day (a train's departure and arrival)
+const afterId = (sectionKey: string, c: Chip, n: number) => `after:${sectionKey}:${c.r.id}|${n}`;
+
+function AfterBooking({ dropId, disabled, children }: { dropId: string; disabled?: boolean; children: ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id: dropId, disabled });
+  return (
+    <div ref={setNodeRef} className="relative">
+      {children}
+      {isOver && <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-accent" />}
+    </div>
+  );
+}
+
 /** The bookings lined up in a day: slim cards, or small pills. A numbered booking has its stop pin, as the stops do. */
 function BookingRows({
   chips,
@@ -426,6 +440,7 @@ function BookingRows({
   insertBefore,
   numbers,
   color,
+  sectionKey,
 }: {
   chips: Chips;
   card: boolean;
@@ -442,6 +457,8 @@ function BookingRows({
   numbers?: Map<string, string>;
   /** The day's colour (its stop pins'). */
   color: string;
+  /** The section the bookings are in: a stop dropped on a booking is anchored to it (`after:<section>:<booking>`). */
+  sectionKey: string;
 }) {
   const onGotIt = useContext(GotItContext) ?? undefined;
   const numberOf = (c: Chip) => numbers?.get(chipPin(c)?.id ?? "");
@@ -457,46 +474,48 @@ function BookingRows({
             {depKey && <LegChips legs={legs} id={depKey} readOnly={readOnly} onLegMode={onLegMode} />}
             {viaKey && <LegChips legs={legs} id={viaKey} readOnly={readOnly} onLegMode={onLegMode} />}
             {/* Same columns and card as a stop: the stop's pin (or an empty column), then the card */}
-            <div className="group relative flex items-start gap-2 py-1">
-              {n ? (
-                <div className="relative mt-2.5 w-7 shrink-0">
-                  <PinMarker color={color} label={n} />
-                </div>
-              ) : (
-                <div className="w-7 shrink-0" />
-              )}
-              <div
-                data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")}
-                role="button"
-                tabIndex={0}
-                onClick={() => onChipClick?.(c.r)}
-                onKeyDown={(e) => e.key === "Enter" && onChipClick?.(c.r)}
-                className="@container flex min-w-0 flex-1 cursor-pointer gap-3 rounded-xl border border-line/70 bg-surface p-3 transition-colors hover:border-line hover:bg-surface-2/60"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-[17px] leading-snug font-bold">{c.r.title}</p>
-                    <BookingActions r={c.r} walk={walkFor(c, walkOn, onToggleWalk)} onEdit={onChipClick && (() => onChipClick(c.r))} className={`${TITLE_ACTIONS} @max-sm:hidden`} />
+            <AfterBooking dropId={afterId(sectionKey, c, i)} disabled={readOnly}>
+              <div className="group relative flex items-start gap-2 py-1">
+                {n ? (
+                  <div className="relative mt-2.5 w-7 shrink-0">
+                    <PinMarker color={color} label={n} />
                   </div>
-                  <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-muted">
-                    <span className="shrink-0 [&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
-                    <span className="truncate">{[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}</span>
-                  </p>
-                  <LiveLine r={c.r} className="text-[13px]" />
-                  <UpdatedPill r={c.r} onGotIt={onGotIt} />
-                  {c.clock && (
-                    <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px] font-semibold">
-                      <span className={timeChip}>
-                        <Clock className="size-3.5 text-accent" />{" "}
-                        {c.r.endTime && (c.verb === "Reservation" || c.verb === "Booking") ? `${fmtTime(c.clock)} – ${fmtTime(c.r.endTime)}` : fmtTime(c.clock)}
-                      </span>
+                ) : (
+                  <div className="w-7 shrink-0" />
+                )}
+                <div
+                  data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onChipClick?.(c.r)}
+                  onKeyDown={(e) => e.key === "Enter" && onChipClick?.(c.r)}
+                  className="@container flex min-w-0 flex-1 cursor-pointer gap-3 rounded-xl border border-line/70 bg-surface p-3 transition-colors hover:border-line hover:bg-surface-2/60"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-[17px] leading-snug font-bold">{c.r.title}</p>
+                      <BookingActions r={c.r} walk={walkFor(c, walkOn, onToggleWalk)} onEdit={onChipClick && (() => onChipClick(c.r))} className={`${TITLE_ACTIONS} @max-sm:hidden`} />
                     </div>
-                  )}
-                  <BookingNotes copies={c.copies ?? [c.r]} verb={c.verb} />
-                  <BookingActions r={c.r} walk={walkFor(c, walkOn, onToggleWalk)} onEdit={onChipClick && (() => onChipClick(c.r))} className="mt-2 hidden justify-end @max-sm:flex" />
+                    <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-muted">
+                      <span className="shrink-0 [&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
+                      <span className="truncate">{[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}</span>
+                    </p>
+                    <LiveLine r={c.r} className="text-[13px]" />
+                    <UpdatedPill r={c.r} onGotIt={onGotIt} />
+                    {c.clock && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px] font-semibold">
+                        <span className={timeChip}>
+                          <Clock className="size-3.5 text-accent" />{" "}
+                          {c.r.endTime && (c.verb === "Reservation" || c.verb === "Booking") ? `${fmtTime(c.clock)} – ${fmtTime(c.r.endTime)}` : fmtTime(c.clock)}
+                        </span>
+                      </div>
+                    )}
+                    <BookingNotes copies={c.copies ?? [c.r]} verb={c.verb} />
+                    <BookingActions r={c.r} walk={walkFor(c, walkOn, onToggleWalk)} onEdit={onChipClick && (() => onChipClick(c.r))} className="mt-2 hidden justify-end @max-sm:flex" />
+                  </div>
                 </div>
               </div>
-            </div>
+            </AfterBooking>
           </div>
         );
       })}
@@ -509,12 +528,14 @@ function BookingRows({
         const viaKey = viaKeyOf(c, legs);
         const n = numberOf(c);
         const pill = (
-          <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-fg">
-            <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
-            {c.label}
-            <LiveTag r={c.r} />
-            <UpdatedPill r={c.r} onGotIt={onGotIt} />
-          </button>
+          <AfterBooking dropId={afterId(sectionKey, c, i)} disabled={readOnly}>
+            <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-fg">
+              <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
+              {c.label}
+              <LiveTag r={c.r} />
+              <UpdatedPill r={c.r} onGotIt={onGotIt} />
+            </button>
+          </AfterBooking>
         );
         return (
           <div key={`${c.r.id}-${i}`} className="flex flex-col items-start gap-1.5">
@@ -839,7 +860,7 @@ function StopRow({ item, idx, number, dimmed, info, chipsBefore, numbers, card, 
     <div data-item-wrap className="scroll-mt-28">
       {idx > 0 && chipsBefore && (
         <div className={card ? "pt-1" : "pt-2 pb-1"}>
-          <BookingRows chips={chipsBefore} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={numbers} color={info.color} insertBefore={gapAbove?.(idx, chipsBefore)} />
+          <BookingRows chips={chipsBefore} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={numbers} color={info.color} insertBefore={gapAbove?.(idx, chipsBefore)} sectionKey={info.key} />
         </div>
       )}
       {insertAt === idx ? (

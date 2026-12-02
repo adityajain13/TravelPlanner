@@ -3,11 +3,15 @@ import { DndContext, DragOverlay, closestCorners, type DragEndEvent, type DragSt
 import { ItemCardDragPreview } from "../ItemCard";
 import { ORPHAN } from "../../lib/itinerary";
 import { sectionLabels } from "../../lib/itinerary";
-import { moveItem, type Item } from "../../lib/trips";
+import { placeChips } from "../../lib/dayChips";
+import { ME, moveItem, type Item } from "../../lib/trips";
 import { ItinerarySection } from "./ItinerarySection";
 import type { PlanContext } from "./types";
 
 type Sensors = Parameters<typeof DndContext>[0]["sensors"];
+
+/** Drop target prefix of a booking: `after:<section key>:<booking id>` (see BookingRows in Section.tsx). */
+const AFTER = "after:";
 
 /** The days and lists, drag-and-drop between them, and the card that follows the pointer. */
 export function ItineraryDays({
@@ -24,7 +28,7 @@ export function ItineraryDays({
   dragging: Item | null;
   setDragging: Dispatch<SetStateAction<Item | null>>;
 }) {
-  const { doc, state, view, timed, readOnly, viewing } = c;
+  const { doc, state, view, timed, readOnly, viewing, chipsByDay } = c;
   const sectionOf = (itemId: string) => view.sections.find((s) => s.items.some((i) => i.id === itemId));
 
   function onDragStart(e: DragStartEvent) {
@@ -35,13 +39,33 @@ export function ItineraryDays({
     setDragging(null);
     const activeId = String(e.active.id);
     const overId = e.over ? String(e.over.id) : null;
-    if (!overId || overId === activeId) return;
+    if (!overId) return;
+    if (overId.startsWith(AFTER)) {
+      // Under a booking: the stop lands right after it (anchored to it, so it waits for it to end)
+      const rest = overId.slice(AFTER.length).replace(/\|\d+$/, "");
+      const cut = rest.lastIndexOf(":"); // section keys have colons; the booking id doesn't
+      const sec = timed.sections.find((s) => s.key === rest.slice(0, cut));
+      const resId = rest.slice(cut + 1);
+      if (!sec || sec.key === ORPHAN) return;
+      const chips = (sec.date && chipsByDay.get(sec.date)) || [];
+      const chip = chips.find((ch) => ch.r.id === resId);
+      // The booking sits before stop `slot`, as the list places it
+      const slot = chip ? [...placeChips(chips, sec.items)].find(([, list]) => list.includes(chip))?.[0] : undefined;
+      if (slot == null) return;
+      // moveItem counts without the moved item: one fewer when it sits above the slot in this section
+      const from = sec.items.findIndex((i) => i.id === activeId);
+      moveItem(doc, activeId, sec.writeKey ?? sec.key, slot - (from >= 0 && from < slot ? 1 : 0), ME, { afterRes: resId });
+      return;
+    }
+    if (overId === activeId) return;
     const target = view.sections.find((s) => s.key === overId) ?? sectionOf(overId);
     if (!target || target.key === ORPHAN) return;
     const overIdx = target.items.findIndex((i) => i.id === overId);
     // Dropped on the section itself → end; on an item → that item's slot
     const index = overIdx === -1 ? target.items.filter((i) => i.id !== activeId).length : overIdx;
-    moveItem(doc, activeId, target.writeKey ?? target.key, index);
+    // Dropped anywhere else: it no longer waits for a booking
+    const wasAnchored = state.items.find((i) => i.id === activeId)?.afterRes;
+    moveItem(doc, activeId, target.writeKey ?? target.key, index, ME, wasAnchored ? { afterRes: undefined } : {});
   }
 
   return (

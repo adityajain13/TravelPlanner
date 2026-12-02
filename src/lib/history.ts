@@ -230,6 +230,7 @@ const FIELD_LABEL: Record<string, string> = {
   dayStart: "day start",
   startTime: "time",
   endTime: "time",
+  afterRes: "time",
   stay: "duration",
   notes: "notes",
   cost: "cost",

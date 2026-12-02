@@ -159,10 +159,16 @@ function dayClock(items: Item[]): (number | null)[] {
  * after the last). Timed bookings go after the last stop at or before their time, so a 07:30
  * flight follows a stop you leave at 03:00. "Staying at"/check-outs open the day, check-ins close
  * it, and with no timed stops at all everything stays at the top as before.
+ *
+ * `resId` is the booking's id: a stop anchored to it (`afterRes`) sits after it, so the booking
+ * goes right before that stop, even when its time would put it later. Without a time, the anchor alone places it.
  */
-export function slotFor(items: Item[], t: string): number {
+export function slotFor(items: Item[], t?: string, resId?: string): number {
+  let anchor = resId ? items.findIndex((it) => it.afterRes === resId) : -1;
+  // Notes and checklists belong with the stop after them, so the booking goes above them too
+  while (anchor > 0 && items[anchor - 1].kind !== "place") anchor--;
   const at = hhmm(t);
-  if (!at) return 0;
+  if (!at) return anchor >= 0 ? anchor : 0;
   const times = dayClock(items);
   const atMin = toMin(at);
   let i = 0;
@@ -174,17 +180,19 @@ export function slotFor(items: Item[], t: string): number {
     // booking goes above them, as it already does after a timed stop
     while (i > 0 && items[i - 1].kind !== "place") i--;
   }
-  return i;
+  return anchor >= 0 ? Math.min(i, anchor) : i;
 }
 
 /** The chips by slot: the key is the index of the stop each sits before (items.length = after the last), in chip order. */
-export function placeChips<C extends { at?: string; time?: string }>(chips: C[], items: Item[]): Map<number, C[]> {
+export function placeChips<C extends { at?: string; time?: string; r?: { id: string } }>(chips: C[], items: Item[]): Map<number, C[]> {
   const at = new Map<number, C[]>();
   const add = (i: number, c: C) => at.set(i, [...(at.get(i) ?? []), c]);
   const anyTimed = items.some((it) => stopTime(it));
   for (const c of chips) {
     const t = hhmm(c.time);
+    const rid = c.r?.id;
     if (c.at?.startsWith("~") && items.length) add(items.length, c);
+    else if (rid && !c.at?.startsWith("!") && items.some((it) => it.afterRes === rid)) add(slotFor(items, c.time, rid), c);
     else if (!t || !anyTimed || c.at?.startsWith("!")) add(0, c);
     else add(slotFor(items, t), c);
   }

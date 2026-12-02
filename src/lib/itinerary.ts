@@ -421,7 +421,11 @@ export function withAutoTimes(view: Itinerary | null, state: TripState | null, a
     if (s.kind !== "day") return s;
     const ver = s.writeKey ?? s.key;
     const between = slots?.get(ver);
-    const blocks = fixedBlocks(state.reservations, s.date!).map((b) => (b.id && between?.has(b.id) ? { ...b, beforeId: between.get(b.id) } : b));
+    // A booking sits before the stop anchored to it (afterRes), even one without a map point (not in `between`)
+    const blocks = fixedBlocks(state.reservations, s.date!).map((b) => {
+      const sitsBefore = b.id && (between?.get(b.id) ?? s.items.find((it) => it.afterRes === b.id)?.id);
+      return sitsBefore ? { ...b, beforeId: sitsBefore } : b;
+    });
     const people = state.meta.travelers ?? [];
     const expanded = withRides(s.items, people);
     const t = autoTimes(expanded, legsBySection.get(ver), dayStartOf(state, s.date!, s.draftId) ?? DEFAULT_DAY_START, view.landings.get(ver), people, blocks);
@@ -532,7 +536,7 @@ export function viaLegs(sections: SectionInfo[], state: TripState, direct: Itine
     const chains = new Map<string, { after?: Item; list: { p: BookingPoint; before?: Item }[] }>();
     const slotMap = new Map<string, string>();
     for (const p of points) {
-      const i = slotFor(s.items, p.at);
+      const i = slotFor(s.items, p.at, p.r.id);
       const before = s.items.slice(0, i).filter(isPinned).at(-1);
       const after = s.items.slice(i).find(isPinned);
       const key = after?.id ?? "";

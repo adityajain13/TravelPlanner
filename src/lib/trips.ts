@@ -43,6 +43,7 @@ export interface Item extends CostSplit {
   notes?: string;
   startTime?: string; // "HH:MM"
   endTime?: string;
+  afterRes?: string; // the stop waits for this booking (reservation id): it sits after it in the plan and starts once it ends
   /** How long you'll be here, in minutes (Settings → Stop times: Auto works times out from it). */
   stay?: number;
   /** Only a point to route through (a viewpoint on the drive, a pass): no time, no number. */
@@ -817,12 +818,12 @@ export function adoptDraft(doc: Y.Doc, id: string, origin: EditOrigin = ME) {
 // Keep trip order when moving a selection that spans days: by section, then position
 const sortForMove = (a: Item, b: Item) => (a.section === b.section ? byOrder(a, b) : a.section < b.section ? -1 : 1);
 
-/** Move an item into `section` at position `index` (counted without the moved item). */
-export function moveItem(doc: Y.Doc, id: string, section: string, index: number, origin: EditOrigin = ME) {
+/** Move an item into `section` at position `index` (counted without the moved item). `patch` lands in the same edit. */
+export function moveItem(doc: Y.Doc, id: string, section: string, index: number, origin: EditOrigin = ME, patch: Partial<Omit<Item, "id">> = {}) {
   const siblings = itemsIn(doc, section, id);
   const i = Math.max(0, Math.min(index, siblings.length));
   const order = generateKeyBetween(siblings[i - 1]?.order ?? null, siblings[i]?.order ?? null);
-  updateItem(doc, id, { section, order }, origin);
+  updateItem(doc, id, { ...patch, section, order }, origin);
 }
 
 export function updateMeta(doc: Y.Doc, patch: Partial<TripMeta>, origin: EditOrigin = ME) {
