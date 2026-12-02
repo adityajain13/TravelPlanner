@@ -1,4 +1,5 @@
 import { Navigate, useParams } from "react-router-dom";
+import { useRestoreView } from "../lib/useRestoreView";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
   KeyboardSensor,
@@ -361,6 +362,8 @@ export function TripPage() {
     const d = view.sections.find((s) => s.kind === "day" && s.date === t);
     if (d) setFocus(d.key);
   }, [scoped, view, id]);
+  // A reload lands back on the same tab and spot
+  useRestoreView(id, tab, setTab, scrollRef, !!(ready && row !== LOADING && state && doc && view));
   if (row !== LOADING && !shareToken && auth === "out")
     return <Navigate to="/login" replace />;
   if (!ready || row === LOADING)
