@@ -2,16 +2,16 @@ import { Fragment, useContext, useEffect, useRef, useState, type Dispatch, type 
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Car, Check, ChevronDown, Columns3, Eye, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, StickyNote, Trash2 } from "lucide-react";
+import { Car, Check, ChevronDown, Clock, Columns3, Eye, ExternalLink, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, StickyNote, Trash2 } from "lucide-react";
 import type { Item, Reservation } from "../lib/trips";
 import { RES_ICON } from "./Reservations";
 import { LiveLine, LiveTag } from "./LiveFlight";
 import { GotItContext, UpdatedPill } from "./ChangedBooking";
 import { LegChip } from "./LegChip";
 import { formatDistance, formatDuration, type LegState, type TravelMode } from "../lib/routing";
-import type { PlaceResult } from "../lib/photon";
+import { googleMapsLink, type PlaceResult } from "../lib/photon";
 import { formatDayHeading } from "../lib/dates";
-import { ItemCard, PinMarker } from "./ItemCard";
+import { ItemCard, PinMarker, TITLE_ACTIONS, chip as timeChip } from "./ItemCard";
 import { ChipScroller } from "./ChipScroller";
 import { WalkButton } from "./WalkButton";
 import { walkable } from "../lib/walkTargets";
@@ -456,8 +456,8 @@ function BookingRows({
             {insertBefore?.(c)}
             {depKey && <LegChips legs={legs} id={depKey} readOnly={readOnly} onLegMode={onLegMode} />}
             {viaKey && <LegChips legs={legs} id={viaKey} readOnly={readOnly} onLegMode={onLegMode} />}
-            {/* Same columns as a stop: the stop's pin (or an empty column), then the card */}
-            <div className="flex items-start gap-2 py-1">
+            {/* Same columns and card as a stop: the stop's pin (or an empty column), then the card */}
+            <div className="group relative flex items-start gap-2 py-1">
               {n ? (
                 <div className="relative mt-2.5 w-7 shrink-0">
                   <PinMarker color={color} label={n} />
@@ -465,27 +465,37 @@ function BookingRows({
               ) : (
                 <div className="w-7 shrink-0" />
               )}
-              <button
+              <div
                 data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")}
+                role="button"
+                tabIndex={0}
                 onClick={() => onChipClick?.(c.r)}
-                className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 rounded-xl border border-line bg-surface/60 px-3 py-2 text-left transition-colors hover:border-muted/50 hover:bg-surface"
+                onKeyDown={(e) => e.key === "Enter" && onChipClick?.(c.r)}
+                className="@container flex min-w-0 flex-1 cursor-pointer gap-3 rounded-xl border border-line/70 bg-surface p-3 transition-colors hover:border-line hover:bg-surface-2/60"
               >
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-muted [&>svg]:size-4">{RES_ICON[c.r.type]}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px] font-semibold text-fg">{c.r.title}</span>
-                  <span className="block truncate text-[12px] text-muted">
-                    {[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}
-                  </span>
-                  <LiveLine r={c.r} className="text-[12px]" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[17px] leading-snug font-bold">{c.r.title}</p>
+                    <BookingActions r={c.r} walk={walkFor(c, walkOn, onToggleWalk)} onEdit={onChipClick && (() => onChipClick(c.r))} className={`${TITLE_ACTIONS} @max-sm:hidden`} />
+                  </div>
+                  <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-muted">
+                    <span className="shrink-0 [&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
+                    <span className="truncate">{[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}</span>
+                  </p>
+                  <LiveLine r={c.r} className="text-[13px]" />
                   <UpdatedPill r={c.r} onGotIt={onGotIt} />
-                </span>
-                {c.clock && <span className="shrink-0 text-[13px] font-semibold text-fg tabular-nums">{fmtTime(c.clock)}</span>}
-                <BookingNotes copies={c.copies ?? [c.r]} verb={c.verb} />
-              </button>
-              {/* Sibling of the card body, not inside it: the eye is its own button */}
-              {walkable(c.r) && walkOn && onToggleWalk && (
-                <WalkButton on={(c.copies ?? [c.r]).some((x) => walkOn.has(`res:${x.id}`))} onToggle={() => onToggleWalk(`res:${c.r.id}`)} className="mt-1.5 grid size-7 shrink-0 place-items-center rounded-md hover:bg-surface-2" />
-              )}
+                  {c.clock && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px] font-semibold">
+                      <span className={timeChip}>
+                        <Clock className="size-3.5 text-accent" />{" "}
+                        {c.r.endTime && (c.verb === "Reservation" || c.verb === "Booking") ? `${fmtTime(c.clock)} – ${fmtTime(c.r.endTime)}` : fmtTime(c.clock)}
+                      </span>
+                    </div>
+                  )}
+                  <BookingNotes copies={c.copies ?? [c.r]} verb={c.verb} />
+                  <BookingActions r={c.r} walk={walkFor(c, walkOn, onToggleWalk)} onEdit={onChipClick && (() => onChipClick(c.r))} className="mt-2 hidden justify-end @max-sm:flex" />
+                </div>
+              </div>
             </div>
           </div>
         );
@@ -499,7 +509,7 @@ function BookingRows({
         const viaKey = viaKeyOf(c, legs);
         const n = numberOf(c);
         const pill = (
-          <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-2.5 py-1 text-xs text-muted hover:text-fg">
+          <button data-res={(c.copies ?? [c.r]).map((x) => x.id).join(" ")} onClick={() => onChipClick?.(c.r)} className="flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1.5 text-[13px] font-semibold text-muted hover:text-fg">
             <span className="[&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
             {c.label}
             <LiveTag r={c.r} />
@@ -1149,6 +1159,38 @@ function ColorDot({ color, onPick }: { color: string; onPick: (hex: string | und
  * Each traveller's notes on a shared booking (seat numbers…), one after another with a gap;
  * named when the booking is several people's.
  */
+/** The walking-area eye for a booking that has a map position (lodging, restaurants, other); undefined when it has none. */
+function walkFor(c: { r: Reservation; copies?: Reservation[] }, walkOn?: Set<string>, onToggleWalk?: (id: string) => void) {
+  if (!walkable(c.r) || !walkOn || !onToggleWalk) return undefined;
+  return { on: (c.copies ?? [c.r]).some((x) => walkOn.has(`res:${x.id}`)), toggle: () => onToggleWalk(`res:${c.r.id}`) };
+}
+
+/** A booking's icon buttons, as a stop's: the walking-area eye, Google Maps, and edit (opens the booking). */
+function BookingActions({ r, walk, onEdit, className }: { r: Reservation; walk?: { on: boolean; toggle: () => void }; onEdit?: () => void; className: string }) {
+  const btn = "grid size-7 place-items-center rounded-md text-muted hover:bg-surface-2 hover:text-fg";
+  return (
+    <div className={`shrink-0 items-center gap-0.5 ${className}`}>
+      {walk && <WalkButton on={walk.on} onToggle={walk.toggle} />}
+      <a
+        href={googleMapsLink({ name: r.lat == null && r.address ? r.address : r.title, lat: r.lat, lng: r.lng })}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        className={btn}
+        title="Open in Google Maps"
+        aria-label="Open in Google Maps"
+      >
+        <ExternalLink className="size-3.5" />
+      </a>
+      {onEdit && (
+        <button type="button" onClick={(e) => (e.stopPropagation(), onEdit())} className={btn} title="Edit booking" aria-label="Edit booking">
+          <Pencil className="size-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
 function BookingNotes({ copies, verb }: { copies: Reservation[]; verb?: string }) {
   // Multi-day bookings carry their notes on the first day (check-in, pick-up, departure); the
   // last day only shows the line about it (check-out time, drop-off, arrival terminal); days in
@@ -1166,7 +1208,7 @@ function BookingNotes({ copies, verb }: { copies: Reservation[]; verb?: string }
   if (!withNotes.length) return null;
   const named = copies.length > 1;
   return (
-    <div className="mt-2 w-full space-y-2.5 border-t border-line/70 pt-2 pl-11 text-[13px] leading-snug text-muted">
+    <div className="mt-2.5 w-full space-y-2.5 border-t border-line/70 pt-2 text-[13px] leading-snug text-muted">
       {withNotes.map((r) => (
         <div key={r.id}>
           {named && r.traveler && <p className="mb-0.5 text-[11px] font-bold tracking-wide text-fg/80 uppercase">{r.traveler}</p>}

@@ -281,7 +281,7 @@ function CardTitle({ item, readOnly, onChange, onDelete }: Pick<Props, "item" | 
 }
 
 /** Where the actions sit in a title row: hover-revealed on desktop, always on touch screens. */
-const TITLE_ACTIONS = "flex -mt-1 -mr-1 opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-100";
+export const TITLE_ACTIONS = "flex -mt-1 -mr-1 opacity-0 transition-opacity group-hover:opacity-100 max-md:opacity-100";
 
 /** The icon buttons at the card's top right: scan a receipt from the stop, open it in Google Maps, make it a navigation point, remove it. */
 function CardActions({ item, readOnly, onReceipt, onChange, onDelete, walkShown, onToggleWalk, className = TITLE_ACTIONS }: Pick<Props, "item" | "readOnly" | "onReceipt" | "onChange" | "onDelete" | "walkShown" | "onToggleWalk"> & { className?: string }) {
@@ -629,7 +629,7 @@ function NotesInput({ value, onCommit, disabled }: { value: string; onCommit: (v
   );
 }
 
-const chip = "flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/12 px-2.5 py-1 text-fg ring-1 ring-accent/25 transition-colors disabled:cursor-default";
+export const chip = "flex items-center gap-1.5 whitespace-nowrap rounded-full bg-accent/12 px-2.5 py-1 text-fg ring-1 ring-accent/25 transition-colors disabled:cursor-default";
 
 export const capitalize = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
