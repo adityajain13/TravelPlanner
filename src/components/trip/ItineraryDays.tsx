@@ -31,11 +31,20 @@ export function ItineraryDays({
   const { doc, state, view, timed, readOnly, viewing, chipsByDay } = c;
   const sectionOf = (itemId: string) => view.sections.find((s) => s.items.some((i) => i.id === itemId));
 
+  // While a stop is dragged, the route rows and "+" buttons between cards stay put while the cards
+  // slide, so they'd sit on top of them: hide them (keeping their space) until the drop
+  const dragMode = (on: boolean) => {
+    if (on) document.documentElement.dataset.dragging = "1";
+    else delete document.documentElement.dataset.dragging;
+  };
+
   function onDragStart(e: DragStartEvent) {
+    dragMode(true);
     setDragging(state.items.find((i) => i.id === e.active.id) ?? null);
   }
 
   function onDragEnd(e: DragEndEvent) {
+    dragMode(false);
     setDragging(null);
     const activeId = String(e.active.id);
     const overId = e.over ? String(e.over.id) : null;
@@ -69,7 +78,7 @@ export function ItineraryDays({
   }
 
   return (
-    <DndContext sensors={readOnly ? [] : sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragEnd={onDragEnd}>
+    <DndContext sensors={readOnly ? [] : sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => (dragMode(false), setDragging(null))}>
       {timed.sections.map((s, si) => (only && s.key !== only ? null : <ItinerarySection key={s.key} c={c} s={s} si={only ? si + 1 : si} />))}
       <DragOverlay>
         {dragging && (

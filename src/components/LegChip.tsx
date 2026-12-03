@@ -32,7 +32,7 @@ export function LegChip({ mode, state, readOnly, onMode, from, to, label }: { mo
 
   return (
     // Always one line: the label and route text shrink with an ellipsis, Directions stays whole
-    <div className="relative my-0.5 ml-9 flex min-w-0 items-center gap-x-2 text-[13px] whitespace-nowrap text-muted" onClick={(e) => e.stopPropagation()}>
+    <div className="tp-drag-hide relative my-0.5 ml-9 flex min-w-0 items-center gap-x-2 text-[13px] whitespace-nowrap text-muted" onClick={(e) => e.stopPropagation()}>
       <button
         disabled={readOnly || shownMode === "flight"}
         onClick={() => setOpen((o) => !o)}

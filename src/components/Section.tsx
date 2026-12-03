@@ -987,7 +987,7 @@ function GapPlus({
     <>
       <button
         onClick={() => setMenuAt((m) => (m === k ? null : k))}
-        className={`absolute top-1/2 left-0 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted transition-opacity group-hover/gap:opacity-100 hover:bg-surface-2 hover:text-accent focus-visible:opacity-100 max-md:opacity-50 ${open ? "bg-surface-2 text-accent opacity-100" : "opacity-0"}`}
+        className={`tp-drag-hide absolute top-1/2 left-0 z-10 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted transition-opacity group-hover/gap:opacity-100 hover:bg-surface-2 hover:text-accent focus-visible:opacity-100 max-md:opacity-50 ${open ? "bg-surface-2 text-accent opacity-100" : "opacity-0"}`}
         title="Add something here"
         aria-label="Add something here"
       >
