@@ -62,6 +62,7 @@ export function ItinerarySection({ c, s, si }: { c: PlanContext; s: PlanSection;
         onViewing={setViewing}
         onReceipt={readOnly ? undefined : (itemId, file) => setReceiptFor({ file, itemId })}
         receiptsLabel={(itemId) => receiptsLabel(state.expenses, itemId)}
+        bookingReceipts={(resIds) => receiptsLabel(state.expenses, resIds, "res")}
         legs={legsBySection.get(s.writeKey ?? s.key)}
         onLegMode={(legId, m) => setLegMode(doc, state, s.key, legId, m)}
         onChipClick={(r) => !readOnly && setEditingRes(r)}

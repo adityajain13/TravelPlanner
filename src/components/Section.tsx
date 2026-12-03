@@ -2,7 +2,7 @@ import { Fragment, useContext, useEffect, useRef, useState, type Dispatch, type 
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Car, Check, ChevronDown, Clock, Columns3, Eye, ExternalLink, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, StickyNote, Trash2 } from "lucide-react";
+import { Car, Check, ChevronDown, Clock, Columns3, Eye, ExternalLink, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, ReceiptText, StickyNote, Trash2 } from "lucide-react";
 import type { Item, Reservation } from "../lib/trips";
 import { RES_ICON } from "./Reservations";
 import { LiveLine, LiveTag } from "./LiveFlight";
@@ -94,6 +94,8 @@ interface Props {
   onStay?: (itemId: string, min: number | undefined) => void;
   onReceipt?: (itemId: string, f: File) => void;
   receiptsLabel?: (itemId: string) => string | undefined;
+  /** A booking's receipts chip, by the booking's ids (its copies'). */
+  bookingReceipts?: (resIds: string[]) => string | undefined;
   /** The trip's people, for "who goes here" on a day's stops. */
   people?: string[];
   /** Saved collapsed state (trip-wide) and how to change it. */
@@ -245,7 +247,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
           const top = chipsAt.get(0)!;
           const gap = gapAbove?.(0, top);
           const rows = (chips: typeof top, insert?: (c: Chip) => ReactNode) => (
-            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} />
+            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
           );
           // A day with no stops has all its bookings here: the way to tonight's hotel goes just above the check-in
           const checkIn = info.items.length === 0 && p.legs?.has("end") ? top.filter((c) => c.r.type === "lodging" && c.verb === "Check-in") : [];
@@ -286,7 +288,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
             const gap = gapAbove?.(info.items.length, last ?? []);
             const rows = (chips: NonNullable<typeof last>, insert?: (c: Chip) => ReactNode) => (
               <div className={card ? "pt-1" : "py-1.5"}>
-                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} />
+                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
               </div>
             );
             if (!last)
@@ -352,6 +354,7 @@ type ItemWiring = Pick<
   | "onStay"
   | "onReceipt"
   | "receiptsLabel"
+  | "bookingReceipts"
   | "onChipClick"
   | "walkOn"
   | "onToggleWalk"
@@ -385,6 +388,7 @@ function itemWiring(p: Props): ItemWiring {
     onStay: p.onStay,
     onReceipt: p.onReceipt,
     receiptsLabel: p.receiptsLabel,
+    bookingReceipts: p.bookingReceipts,
     onChipClick: p.onChipClick,
     walkOn: p.walkOn,
     onToggleWalk: p.onToggleWalk,
@@ -441,6 +445,7 @@ function BookingRows({
   numbers,
   color,
   sectionKey,
+  receiptsOf,
 }: {
   chips: Chips;
   card: boolean;
@@ -459,6 +464,8 @@ function BookingRows({
   color: string;
   /** The section the bookings are in: a stop dropped on a booking is anchored to it (`after:<section>:<booking>`). */
   sectionKey: string;
+  /** A booking's receipts chip (the card variant), by the booking's ids. */
+  receiptsOf?: (resIds: string[]) => string | undefined;
 }) {
   const onGotIt = useContext(GotItContext) ?? undefined;
   const numberOf = (c: Chip) => numbers?.get(chipPin(c)?.id ?? "");
@@ -468,6 +475,7 @@ function BookingRows({
         const depKey = c.r.type === "flight" && c.r.startDate === date ? `dep:${c.r.title}|${c.r.startDate}` : "";
         const viaKey = viaKeyOf(c, legs);
         const n = numberOf(c);
+        const receipts = receiptsOf?.((c.copies ?? [c.r]).map((x) => x.id));
         return (
           <div key={`${c.r.id}-${i}`}>
             {insertBefore?.(c)}
@@ -507,6 +515,13 @@ function BookingRows({
                         <span className={timeChip}>
                           <Clock className="size-3.5 text-accent" />{" "}
                           {c.r.endTime && (c.verb === "Reservation" || c.verb === "Booking") ? `${fmtTime(c.clock)} – ${fmtTime(c.r.endTime)}` : fmtTime(c.clock)}
+                        </span>
+                      </div>
+                    )}
+                    {receipts && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 text-[13px] font-semibold">
+                        <span className={timeChip} title="Receipts linked to this booking (Budget → Receipts)">
+                          <ReceiptText className="size-3.5 text-accent" /> {receipts}
                         </span>
                       </div>
                     )}
@@ -860,7 +875,7 @@ function StopRow({ item, idx, number, dimmed, info, chipsBefore, numbers, card, 
     <div data-item-wrap className="scroll-mt-28">
       {idx > 0 && chipsBefore && (
         <div className={card ? "pt-1" : "pt-2 pb-1"}>
-          <BookingRows chips={chipsBefore} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={numbers} color={info.color} insertBefore={gapAbove?.(idx, chipsBefore)} sectionKey={info.key} />
+          <BookingRows chips={chipsBefore} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={numbers} color={info.color} insertBefore={gapAbove?.(idx, chipsBefore)} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
         </div>
       )}
       {insertAt === idx ? (

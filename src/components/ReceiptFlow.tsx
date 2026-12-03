@@ -4,11 +4,11 @@ import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
-import { saveExpense, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type TripState, type Wallet } from "../lib/trips";
+import { saveExpense, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type Reservation, type TripState, type Wallet } from "../lib/trips";
 import { travelersOf, walletRates } from "../lib/budget";
 import { formatMoney, useConverter } from "../lib/fx";
 import { WalletChips } from "./PrepaidCards";
-import { lineCosts, matchStop, parseReceipt, photoToJpeg, sharesByItem, uploadReceiptPhoto } from "../lib/receipt";
+import { lineCosts, matchBooking, matchStop, parseReceipt, photoToJpeg, sharesByItem, uploadReceiptPhoto } from "../lib/receipt";
 import { CurrencySelect } from "./CurrencySelect";
 import { DateField } from "./DatePicker";
 import { Menu } from "./Menu";
@@ -17,6 +17,7 @@ import { addPlace, type NewPlace } from "../lib/itemActions";
 import { autocomplete, GOOGLE_KEY } from "../lib/google";
 import { placeFromSuggestion } from "../lib/gmaps";
 import { bestIndex, clockOf, type PlanTimes } from "../lib/receiptStop";
+import { dayChips } from "../lib/dayChips";
 
 const CATS: { key: ExpenseCategory; label: string }[] = [
   { key: "food", label: "Food" },
@@ -66,6 +67,8 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const [date, setDate] = useState<string | undefined>(expense?.date ?? stopDate(stop) ?? clampDate(todayISO(), state));
   const [cat, setCat] = useState<ExpenseCategory>(expense?.category ?? "food");
   const [itemId, setItemId] = useState<string | undefined>(expense?.itemId ?? stop?.id);
+  // The booking it is for (instead of a stop)
+  const [resId, setResId] = useState<string | undefined>(expense?.resId);
   const [paidBy, setPaidBy] = useState(expense?.paidBy ?? people[0]);
   const [split, setSplit] = useState<Receipt["split"]>(expense?.receipt?.split ?? (people.length > 1 ? "even" : "payer"));
   const [evenWith, setEvenWith] = useState<string[]>(expense?.splitWith?.length ? expense.splitWith : people);
@@ -124,8 +127,13 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
           setCur(w.currency);
           setPaidBy(w.owner);
         }
-        // From Budget: find the stop it belongs to
-        if (!stop) setItemId(matchStop(out.merchant, out.date ?? date, state.items)?.id);
+        // From Budget: find the stop it belongs to, else the booking it's for (by title, on the receipt's day)
+        if (!stop) {
+          const day = out.date ?? date;
+          const hit = matchStop(out.merchant, day, state.items);
+          setItemId(hit?.id);
+          setResId(hit || !day ? undefined : matchBooking(out.merchant, dayBookings(state.reservations, day))?.id);
+        }
         setStep("details");
       } catch (e) {
         setErr((e as Error).message || "Couldn't read the receipt");
@@ -138,7 +146,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   // The stop a receipt adds: only when it isn't linked to one and has a merchant and a date in the trip
   const merchant = r.merchant.trim();
   const inTrip = !!date && date >= state.meta.startDate && date <= state.meta.endDate;
-  const canAdd = !itemId && !!merchant && inTrip;
+  const canAdd = !itemId && !resId && !!merchant && inTrip;
   // Still around the place: the receipt is from today, within 3 h of now (so the phone is a good "near")
   const nearNow = !!receiptTime && date === todayISO() && withinHours(receiptTime, 3);
   const centre = useMemo(() => dayCentre(state, date), [state, date]);
@@ -190,6 +198,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const itemShares = useMemo(() => sharesByItem(r, total ?? 0), [r, total]);
   const unassigned = r.items.filter((i) => !i.who?.length).length;
   const linked = state.items.find((i) => i.id === itemId);
+  const linkedRes = resId ? state.reservations.find((r) => r.id === resId) : undefined;
   const setItem: SetItem = (k, patch) =>
     setR((x) => ({
       ...x,
@@ -216,7 +225,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
     const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
     // The stop for the receipt goes into the day's plan, and the receipt is linked to it
     const newId = addToPlan && canAdd && spotIndex != null && date ? addPlace(doc, `day:${date}`, placeNow, spotIndex, { destination: state.meta.destination, near: current?.near ?? state.meta.center }) : undefined;
-    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.name });
+    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, resId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.name });
     onClose();
   };
 
@@ -238,7 +247,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
           {step === "details" && (
             <DetailsStep
               r={r} setR={setR} setItem={setItem} total={total} setTotal={setTotal} cur={cur} setCur={setCur} date={date} setDate={setDate}
-              cat={cat} setCat={setCat} itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} err={err}
+              cat={cat} setCat={setCat} itemId={itemId} setItemId={setItemId} linked={linked} resId={resId} setResId={setResId} linkedRes={linkedRes} reservations={state.reservations} stop={stop} expense={expense} stops={stops} sameDay={sameDay} err={err}
               cardCur={cardCur} charged={charged} setCharged={setCharged} rate={shown?.rate} rateCur={shown?.cur} cardRate={cardRate}
               wallets={wallets} wallet={wallet} pickCard={pickCard}
               planRow={canAdd && step === "details" ? ( <PlanRow on={addToPlan} onToggle={() => setPlanChoice(!addToPlan)} line={addToPlan ? (!current ? `Finding ${merchant}…` : `Day ${dayNo} · ${spotLabel(dayItems, spotIndex ?? dayItems.length)}${placeNow.lat == null ? " · no map pin" : ""}`) : "Not added to the plan"} /> ) : null}
@@ -286,7 +295,7 @@ async function readPhoto(img: string, state: TripState, currency0: string) {
 /** Writes the receipt as an expense: charged to the payer, split evenly, or split by item. */
 function saveReceipt(
   doc: Y.Doc,
-  { expense, people, r, total, cur, cat, date, paidBy, itemId, split, evenWith, itemShares, charged, cardCur, wallet }: { expense?: Expense; people: string[]; r: Receipt; total: number; cur: string; cat: ExpenseCategory; date?: string; paidBy: string; itemId?: string; split: Receipt["split"]; evenWith: string[]; itemShares: Record<string, number>; charged?: number; cardCur: string; wallet?: string },
+  { expense, people, r, total, cur, cat, date, paidBy, itemId, resId, split, evenWith, itemShares, charged, cardCur, wallet }: { expense?: Expense; people: string[]; r: Receipt; total: number; cur: string; cat: ExpenseCategory; date?: string; paidBy: string; itemId?: string; resId?: string; split: Receipt["split"]; evenWith: string[]; itemShares: Record<string, number>; charged?: number; cardCur: string; wallet?: string },
 ) {
   const base = {
     id: expense?.id,
@@ -299,6 +308,8 @@ function saveReceipt(
     date,
     paidBy,
     itemId,
+    // Only a booking or a stop, never both (undefined removes the stored field)
+    resId: itemId ? undefined : resId,
     receipt: { ...r, split },
     // Only when the card was charged in another currency; undefined removes the stored fields
     charged,
@@ -382,6 +393,10 @@ interface DetailsProps {
   itemId: string | undefined;
   setItemId: Setter<string | undefined>;
   linked: Item | undefined;
+  resId: string | undefined;
+  setResId: Setter<string | undefined>;
+  linkedRes: Reservation | undefined;
+  reservations: Reservation[];
   stop?: Item;
   expense?: Expense;
   stops: Item[];
@@ -395,7 +410,8 @@ interface DetailsProps {
 }
 
 /** Step 1: the merchant, date, currency, stop, category, line items and totals, as read or typed in. */
-function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate, planRow }: DetailsProps) {
+function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, setItem, total, setTotal, cur, setCur, date, setDate, cat, setCat, itemId, setItemId, linked, resId, setResId, linkedRes, reservations, stop, expense, stops, sameDay, err, cardCur, charged, setCharged, rate, planRow }: DetailsProps) {
+  const bookings = useMemo(() => bookingChoices(reservations, date), [reservations, date]);
   return (
     <div className="space-y-4">
       {err && <p className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">{err}. Fill it in by hand, or try a clearer photo.</p>}
@@ -412,7 +428,7 @@ function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, se
       )}
 
       {/* The stop it was spent at */}
-      <StopRow itemId={itemId} setItemId={setItemId} linked={linked} stop={stop} expense={expense} stops={stops} sameDay={sameDay} />
+      <StopRow itemId={itemId} setItemId={setItemId} linked={linked} resId={resId} setResId={setResId} linkedRes={linkedRes} bookings={bookings} stop={stop} expense={expense} stops={stops} sameDay={sameDay} date={date} />
       {planRow}
 
       <CategoryChips cat={cat} setCat={setCat} />
@@ -424,8 +440,69 @@ function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, se
   );
 }
 
-/** The stop menu row: which stop this was spent at (today's stops first), and whether it was matched. */
-function StopRow({ itemId, setItemId, linked, stop, expense, stops, sameDay }: { itemId: string | undefined; setItemId: Setter<string | undefined>; linked: Item | undefined; stop?: Item; expense?: Expense; stops: Item[]; sameDay: Item[] }) {
+/** A booking a receipt can be for: the day it's listed under, and the verb and clock its plan chip shows. */
+interface BookingChoice {
+  r: Reservation;
+  day: string;
+  verb: string;
+  clock?: string;
+}
+
+/**
+ * The bookings a receipt can be for, the receipt's day first (in the plan's order), then the other
+ * days' by date. A booking is listed once, under its first day; a night's stay has no moment, so it's left out.
+ */
+function bookingChoices(reservations: Reservation[], date: string | undefined): BookingChoice[] {
+  const days = [...new Set(reservations.flatMap((r) => [r.startDate, r.endDate]).filter((d): d is string => !!d))].sort();
+  const order = date ? [date, ...days.filter((d) => d !== date)] : days;
+  const seen = new Set<string>();
+  const out: BookingChoice[] = [];
+  for (const day of order) {
+    for (const c of dayChips(reservations, day)) {
+      if (c.verb === "Staying" || seen.has(c.r.id)) continue;
+      seen.add(c.r.id);
+      out.push({ r: c.r, day, verb: c.verb, clock: c.clock });
+    }
+  }
+  return out;
+}
+
+/** The bookings with a moment on a day (matched by title against a receipt's merchant). */
+function dayBookings(reservations: Reservation[], day: string): Reservation[] {
+  return dayChips(reservations, day)
+    .filter((c) => c.verb !== "Staying")
+    .map((c) => c.r);
+}
+
+/** The stop menu row: which stop or booking this was spent at (today's first), and whether it was matched. */
+function StopRow({
+  itemId,
+  setItemId,
+  linked,
+  resId,
+  setResId,
+  linkedRes,
+  bookings,
+  stop,
+  expense,
+  stops,
+  sameDay,
+  date,
+}: {
+  itemId: string | undefined;
+  setItemId: Setter<string | undefined>;
+  linked: Item | undefined;
+  resId: string | undefined;
+  setResId: Setter<string | undefined>;
+  linkedRes: Reservation | undefined;
+  bookings: BookingChoice[];
+  stop?: Item;
+  expense?: Expense;
+  stops: Item[];
+  sameDay: Item[];
+  /** The receipt's date (its stops and bookings come first) */
+  date?: string;
+}) {
   const planTimes = useContext(PlanTimesContext);
   // "3 · FamilyMart" and "Dec 3 · 2:15 PM": the same shop twice in a day reads apart by pin and time
   const nameOf = (s: Item) => {
@@ -437,25 +514,52 @@ function StopRow({ itemId, setItemId, linked, stop, expense, stops, sameDay }: {
     const t = planTimes.get(s.id)?.start ?? s.startTime;
     return [formatShort(s.section.slice(4)), t ? fmtTime(t) : ""].filter(Boolean).join(" · ");
   };
+  // A booking's pin number (the day's plan numbers it too), and "Dec 2 · 12:00 PM · Reservation"
+  const bookingName = (b: BookingChoice) => {
+    const n = planTimes.get(`res:${b.r.id}`)?.label;
+    return n ? `${n} · ${b.r.title}` : b.r.title;
+  };
+  const bookingHint = (b: BookingChoice) => [formatShort(b.day), b.clock ? fmtTime(b.clock) : "", b.verb].filter(Boolean).join(" · ");
+  const linkedBooking = linkedRes && bookings.find((b) => b.r.id === linkedRes.id);
+  const shownLink = linked
+    ? `${nameOf(linked)}${linked.section.startsWith("day:") ? ` · ${hintOf(linked)}` : ""}`
+    : linkedBooking
+      ? `${bookingName(linkedBooking)} · ${bookingHint(linkedBooking)}`
+      : linkedRes?.title ?? "Not linked";
   return (
     <div className="flex items-center gap-2 text-[14px]">
       <MapPin className="size-4 shrink-0 text-muted" />
       <Menu
-        label={<span className="max-w-[16rem] truncate">{linked ? `${nameOf(linked)}${linked.section.startsWith("day:") ? ` · ${hintOf(linked)}` : ""}` : "Not linked to a stop"}</span>}
+        label={<span className="max-w-[16rem] truncate">{shownLink}</span>}
         options={[
-          { key: "", label: "Not linked to a stop", on: !itemId },
-          ...[...sameDay, ...stops.filter((s) => !sameDay.includes(s)).sort((a, b) => a.section.localeCompare(b.section))].map((s) => ({
-            key: s.id,
-            label: nameOf(s),
-            hint: hintOf(s),
-            on: s.id === itemId,
-          })),
+          { key: "", label: "Not linked", on: !itemId && !resId },
+          // The receipt's day first, stops and bookings together in pin order; then the other days
+          ...[
+            ...sameDay.map((s) => ({ key: s.id, label: nameOf(s), hint: hintOf(s), on: s.id === itemId, n: Number(planTimes.get(s.id)?.label) })),
+            ...bookings.filter((b) => b.day === date).map((b) => ({ key: `res:${b.r.id}`, label: bookingName(b), hint: bookingHint(b), on: b.r.id === resId, n: Number(planTimes.get(`res:${b.r.id}`)?.label) })),
+          ]
+            .sort((a, b) => (Number.isFinite(a.n) ? a.n : 999) - (Number.isFinite(b.n) ? b.n : 999))
+            .map(({ n: _n, ...o }) => o),
+          ...stops
+            .filter((s) => !sameDay.includes(s))
+            .sort((a, b) => a.section.localeCompare(b.section))
+            .map((s) => ({ key: s.id, label: nameOf(s), hint: hintOf(s), on: s.id === itemId })),
+          ...bookings.filter((b) => b.day !== date).map((b) => ({ key: `res:${b.r.id}`, label: bookingName(b), hint: bookingHint(b), on: b.r.id === resId })),
         ]}
-        onPick={(k) => setItemId(k || undefined)}
+        onPick={(k) => {
+          // A stop and a booking are one link: picking one clears the other
+          if (k.startsWith("res:")) {
+            setResId(k.slice(4));
+            setItemId(undefined);
+          } else {
+            setItemId(k || undefined);
+            setResId(undefined);
+          }
+        }}
         searchable
         align="left"
       />
-      {linked && !stop && !expense && <span className="text-[12px] text-accent">matched</span>}
+      {(linked || linkedRes) && !stop && !expense && <span className="text-[12px] text-accent">matched</span>}
     </div>
   );
 }

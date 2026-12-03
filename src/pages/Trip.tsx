@@ -51,7 +51,7 @@ import { useTripViewState } from "../hooks/useTripViewState";
 import { useWalkAreas, useWalkToggles } from "../hooks/useWalkAreas";
 import { walkPlan } from "../lib/walkTargets";
 import { ReservationsPanel } from "../components/Reservations";
-import { dayChips } from "../lib/dayChips";
+import { chipPin, dayChips } from "../lib/dayChips";
 import { BudgetPanel } from "../components/Budget";
 import { OverviewButton } from "../components/overview/OverviewButton";
 import { OverviewScreen } from "../components/overview/OverviewScreen";
@@ -304,6 +304,11 @@ export function TripPage() {
       // Pin numbers too, so a receipt can tell two visits to the same konbini apart
       const labels = state ? sectionLabels(state, s, state.meta.travelers ?? []) : new Map<string, string>();
       for (const it of s.items) m.set(it.id, { start: it.startTime, end: it.endTime, label: labels.get(it.id) });
+      // A day's bookings by their own id (a receipt can be for one); the first day's number, as the map shows it
+      for (const c of state && s.kind === "day" && s.date ? dayChips(state.reservations, s.date) : []) {
+        const label = labels.get(chipPin(c)?.id ?? "");
+        if (label && !m.has(`res:${c.r.id}`)) m.set(`res:${c.r.id}`, { start: c.clock, label });
+      }
     }
     return m;
   }, [timed, state]);

@@ -254,6 +254,7 @@ const FIELD_LABEL: Record<string, string> = {
   shares: "cost",
   ride: "ride",
   receipt: "receipt",
+  resId: "booking",
   votes: "votes",
   interest: "answers",
   name: "name",

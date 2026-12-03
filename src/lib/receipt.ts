@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { ExpenseCategory, Item, Receipt, ReceiptItem } from "./trips";
+import type { ExpenseCategory, Item, Receipt, ReceiptItem, Reservation } from "./trips";
 
 export interface ParsedReceipt {
   merchant?: string;
@@ -85,23 +85,40 @@ const norm = (s: string) =>
     .trim();
 
 /**
+ * The candidate a receipt's merchant most likely is: a name match, with each candidate's bonus added
+ * to its score. Null when nothing is close.
+ */
+function matchNamed<T>(merchant: string, cands: { v: T; name: string; bonus: number }[]): T | null {
+  const m = norm(merchant);
+  const mt = new Set(m.split(" ").filter((w) => w.length > 1));
+  let best: { v: T; score: number } | null = null;
+  for (const c of cands) {
+    const n = norm(c.name);
+    if (!n) continue;
+    const nt = n.split(" ").filter((w) => w.length > 1);
+    const overlap = nt.filter((w) => mt.has(w)).length / Math.max(1, Math.min(nt.length, mt.size));
+    const score = (n === m ? 1 : m.includes(n) || n.includes(m) ? 0.9 : overlap) + c.bonus;
+    if (score >= 0.6 && (!best || score > best.score)) best = { v: c.v, score };
+  }
+  return best?.v ?? null;
+}
+
+/**
  * The stop a receipt most likely belongs to: a name match on the receipt's day first, then any
  * day. "FamilyMart Shibuya 2-chome" ↔ stop "FamilyMart". Null when nothing is close.
  */
 export function matchStop(merchant: string | undefined, date: string | undefined, items: Item[]): Item | null {
   if (!merchant) return null;
-  const m = norm(merchant);
-  const mt = new Set(m.split(" ").filter((w) => w.length > 1));
-  let best: { it: Item; score: number } | null = null;
-  for (const it of items) {
-    if (it.kind !== "place" || it.section.startsWith("draft:")) continue;
-    const n = norm(it.name);
-    if (!n) continue;
-    const nt = n.split(" ").filter((w) => w.length > 1);
-    const overlap = nt.filter((w) => mt.has(w)).length / Math.max(1, Math.min(nt.length, mt.size));
-    let score = n === m ? 1 : m.includes(n) || n.includes(m) ? 0.9 : overlap;
-    if (date && it.section === `day:${date}`) score += 0.25;
-    if (score >= 0.6 && (!best || score > best.score)) best = { it, score };
-  }
-  return best?.it ?? null;
+  return matchNamed(
+    merchant,
+    items
+      .filter((it) => it.kind === "place" && !it.section.startsWith("draft:"))
+      .map((it) => ({ v: it, name: it.name, bonus: date && it.section === `day:${date}` ? 0.25 : 0 })),
+  );
+}
+
+/** The booking a receipt most likely is, by its title, among the bookings the caller passes (a day's). */
+export function matchBooking(merchant: string | undefined, bookings: Reservation[]): Reservation | null {
+  if (!merchant) return null;
+  return matchNamed(merchant, bookings.map((r) => ({ v: r, name: r.title, bonus: 0 })));
 }

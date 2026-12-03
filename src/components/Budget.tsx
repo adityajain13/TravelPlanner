@@ -338,6 +338,7 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
                 key={l.id}
                 line={l}
                 items={state.items}
+                reservations={state.reservations}
                 travelers={travelers}
                 currency={currency}
                 readOnly={readOnly}
@@ -356,6 +357,7 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
 function ReceiptRow({
   line,
   items,
+  reservations,
   travelers,
   currency,
   readOnly,
@@ -364,6 +366,7 @@ function ReceiptRow({
 }: {
   line: Line;
   items: TripState["items"];
+  reservations: TripState["reservations"];
   travelers: string[];
   currency: string;
   readOnly: boolean;
@@ -372,6 +375,7 @@ function ReceiptRow({
 }) {
   const e = line.expense!;
   const stop = e.itemId ? items.find((i) => i.id === e.itemId) : undefined;
+  const booking = e.resId ? reservations.find((r) => r.id === e.resId) : undefined;
   const split = e.receipt?.split === "items" ? "by item" : e.receipt?.split === "payer" ? `${line.paidBy} only` : line.splitWith.length < travelers.length ? `split ${line.splitWith.length} ways` : travelers.length > 1 ? "split evenly" : "";
   const [photoOpen, setPhotoOpen] = useState(false);
   return (
@@ -384,7 +388,7 @@ function ReceiptRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{line.title}</span>
           <span className="block truncate text-xs text-muted">
-            {[line.date && formatShort(line.date), stop?.name, e.receipt?.items.length ? `${e.receipt.items.length} items` : "", e.wallet, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
+            {[line.date && formatShort(line.date), stop?.name ?? booking?.title, e.receipt?.items.length ? `${e.receipt.items.length} items` : "", e.wallet, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
           </span>
         </span>
         <span className="text-right">
