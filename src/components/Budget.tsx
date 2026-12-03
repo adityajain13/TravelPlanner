@@ -315,21 +315,56 @@ function TransferLedger({ from, to, amount, lines, currency }: { from: string; t
 }
 
 /** Receipts (meals, convenience stores…) are listed on their own, apart from the bigger costs. */
+/** A Budget section heading that folds its list away; remembered on this device. */
+function useFolded(name: string): [boolean, () => void] {
+  const key = `tp-budget-${name}-folded`;
+  const [folded, setFolded] = useState(() => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggle = () =>
+    setFolded((f) => {
+      try {
+        localStorage.setItem(key, f ? "0" : "1");
+      } catch {
+        /* no storage */
+      }
+      return !f;
+    });
+  return [folded, toggle];
+}
+
+function FoldHeading({ title, count, folded, onToggle }: { title: string; count: number; folded: boolean; onToggle: () => void }) {
+  return (
+    <button onClick={onToggle} aria-expanded={!folded} className="flex items-center gap-1.5 font-display text-lg hover:text-accent">
+      <ChevronDown className={`size-4 text-muted transition-transform ${folded ? "-rotate-90" : ""}`} />
+      {title}
+      {count > 0 && <span className="font-sans text-[13px] font-semibold text-muted">· {count}</span>}
+    </button>
+  );
+}
+
 function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: { doc: Y.Doc; state: TripState; readOnly: boolean; lines: Line[]; travelers: string[]; currency: string }) {
   const [receipt, setReceipt] = useState<{ file?: File; expense?: Expense } | null>(null);
   const receipts = lines.filter((l) => l.expense?.kind === "receipt");
+  const [folded, toggle] = useFolded("receipts");
   return (
     <>
       <section>
         <div className="mb-2 flex items-center justify-between">
-          <h3 className="font-display text-lg">Receipts</h3>
+          <h3>
+            <FoldHeading title="Receipts" count={receipts.length} folded={folded} onToggle={toggle} />
+          </h3>
           {!readOnly && (
             <ReceiptButton onFile={(file) => setReceipt({ file })} className="ml-auto flex items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent">
               <Camera className="size-3.5" /> Scan receipt
             </ReceiptButton>
           )}
         </div>
-        {receipts.length === 0 ? (
+        {folded ? null : receipts.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">Meals, snacks, convenience stores: snap the receipt and it's itemized, matched to the stop and split.</p>
         ) : (
           <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
@@ -463,10 +498,13 @@ function ExpensesSection({
   onLink: (l: Line) => void;
 }) {
   const bigLines = lines.filter((l) => l.expense?.kind !== "receipt");
+  const [folded, toggle] = useFolded("expenses");
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
-        <h3 className="font-display text-lg">Expenses</h3>
+        <h3>
+          <FoldHeading title="Expenses" count={bigLines.length} folded={folded} onToggle={toggle} />
+        </h3>
         <div className="ml-auto flex items-center gap-2">
           {lines.length > 0 && <CsvButton onClick={() => exportBudgetCsv(lines, state, currency)} />}
           {!readOnly && (
@@ -479,7 +517,7 @@ function ExpensesSection({
           )}
         </div>
       </div>
-      {bigLines.length === 0 ? (
+      {folded ? null : bigLines.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">No expenses yet. Reservation costs show up here automatically.</p>
       ) : (
         <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">

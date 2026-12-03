@@ -9,7 +9,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useConverter } from "../lib/fx";
 import { budgetLines, totals } from "../lib/budget";
 import { setShareToken } from "../lib/shareToken";
@@ -179,6 +179,7 @@ export function TripPage() {
   const [showOverview, setShowOverview] = useState(false);
   const [showTimeLapse, setShowTimeLapse] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
+  const tabScroll = useRef<Partial<Record<Tab, number>>>({});
   const fx = useConverter(state?.meta.currency ?? "CAD");
   const [editingRes, setEditingRes] = useState<Partial<Reservation> | null>(
     null,
@@ -550,6 +551,33 @@ export function TripPage() {
     window.matchMedia("(min-width: 1024px)").matches
       ? hideContents(false)
       : setContentsDrawer(true);
+  // Each tab keeps its own scroll spot; a tab seen for the first time starts just under the cover,
+  // so a long plan's scroll doesn't leave a short tab (Budget) stuck at its bottom
+  const switchTab: Dispatch<SetStateAction<Tab>> = (next) => {
+    const el = scrollRef.current;
+    const to = typeof next === "function" ? next(tab) : next;
+    if (el) tabScroll.current[tab] = el.scrollTop;
+    setTab(to);
+    if (!el || to === tab) return;
+    const head = headerRef.current?.offsetHeight ?? 0;
+    const want = tabScroll.current[to] ?? Math.min(el.scrollTop, head);
+    // The tab renders over a few frames (the plan in pieces): keep putting it back until it holds
+    let frames = 0;
+    let steady = 0;
+    let stop = false;
+    const cancel = () => (stop = true);
+    el.addEventListener("touchstart", cancel, { once: true, passive: true });
+    el.addEventListener("wheel", cancel, { once: true, passive: true });
+    const step = () => {
+      if (stop || ++frames > 90) return;
+      if (Math.abs(el.scrollTop - want) > 2 && el.scrollHeight - el.clientHeight >= want - 2) {
+        el.scrollTop = want;
+        steady = 0;
+      } else if (++steady > 12) return;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  };
   const go = (next: Tab, targetId?: string) => {
     setTab(next);
     setMobileView("plan");
@@ -1089,7 +1117,7 @@ export function TripPage() {
               tripId={id!}
               view={view}
               tab={tab}
-              setTab={setTab}
+              setTab={switchTab}
               scrollRef={scrollRef}
               setDayFrame={setDayFrame}
               focus={focus}
