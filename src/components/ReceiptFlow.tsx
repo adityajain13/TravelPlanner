@@ -1,3 +1,4 @@
+import { fmtTime } from "./TimeField";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
@@ -425,17 +426,28 @@ function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, se
 
 /** The stop menu row: which stop this was spent at (today's stops first), and whether it was matched. */
 function StopRow({ itemId, setItemId, linked, stop, expense, stops, sameDay }: { itemId: string | undefined; setItemId: Setter<string | undefined>; linked: Item | undefined; stop?: Item; expense?: Expense; stops: Item[]; sameDay: Item[] }) {
+  const planTimes = useContext(PlanTimesContext);
+  // "3 · FamilyMart" and "Dec 3 · 2:15 PM": the same shop twice in a day reads apart by pin and time
+  const nameOf = (s: Item) => {
+    const n = planTimes.get(s.id)?.label;
+    return n ? `${n} · ${s.name}` : s.name;
+  };
+  const hintOf = (s: Item) => {
+    if (!s.section.startsWith("day:")) return "List";
+    const t = planTimes.get(s.id)?.start ?? s.startTime;
+    return [formatShort(s.section.slice(4)), t ? fmtTime(t) : ""].filter(Boolean).join(" · ");
+  };
   return (
     <div className="flex items-center gap-2 text-[14px]">
       <MapPin className="size-4 shrink-0 text-muted" />
       <Menu
-        label={<span className="max-w-[16rem] truncate">{linked ? linked.name : "Not linked to a stop"}</span>}
+        label={<span className="max-w-[16rem] truncate">{linked ? `${nameOf(linked)}${linked.section.startsWith("day:") ? ` · ${hintOf(linked)}` : ""}` : "Not linked to a stop"}</span>}
         options={[
           { key: "", label: "Not linked to a stop", on: !itemId },
           ...[...sameDay, ...stops.filter((s) => !sameDay.includes(s)).sort((a, b) => a.section.localeCompare(b.section))].map((s) => ({
             key: s.id,
-            label: s.name,
-            hint: s.section.startsWith("day:") ? formatShort(s.section.slice(4)) : "List",
+            label: nameOf(s),
+            hint: hintOf(s),
             on: s.id === itemId,
           })),
         ]}

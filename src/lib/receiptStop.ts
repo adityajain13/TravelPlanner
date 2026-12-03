@@ -3,7 +3,8 @@ import type { Item } from "./trips";
 // Where a receipt's stop goes in its day. Pure: no React, no Yjs.
 
 /** The times the plan shows, per item id (auto times included). */
-export type PlanTimes = Map<string, { start?: string; end?: string }>;
+/** Per stop: the times the plan shows and its pin number on that day. */
+export type PlanTimes = Map<string, { start?: string; end?: string; label?: string }>;
 
 /** "HH:MM" from a time string ("9:05", "09:05:00"), else undefined. */
 export function clockOf(t?: string): string | undefined {

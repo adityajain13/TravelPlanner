@@ -42,7 +42,7 @@ import { useTrip } from "../lib/useTrip";
 import { useTheme } from "../lib/theme";
 import { useIsPhone, useTravelMode } from "../lib/travelMode";
 import { useSettings } from "../lib/settings";
-import { ORPHAN } from "../lib/itinerary";
+import { ORPHAN, sectionLabels } from "../lib/itinerary";
 import { useInbox } from "../hooks/useInbox";
 import { useItinerary } from "../hooks/useItinerary";
 import { useTripUpkeep } from "../hooks/useTripUpkeep";
@@ -300,9 +300,13 @@ export function TripPage() {
   // The times the plan shows (auto times included), for a receipt's stop to slot in by time
   const planTimes = useMemo(() => {
     const m: PlanTimes = new Map();
-    for (const s of timed?.sections ?? []) for (const it of s.items) m.set(it.id, { start: it.startTime, end: it.endTime });
+    for (const s of timed?.sections ?? []) {
+      // Pin numbers too, so a receipt can tell two visits to the same konbini apart
+      const labels = state ? sectionLabels(state, s, state.meta.travelers ?? []) : new Map<string, string>();
+      for (const it of s.items) m.set(it.id, { start: it.startTime, end: it.endTime, label: labels.get(it.id) });
+    }
     return m;
-  }, [timed]);
+  }, [timed, state]);
   // Background fix-ups (pins, photos, notes, old imports)
   useTripUpkeep({ doc, state, readOnly, lite, auth });
   // Live flight status (delays, gates, belts) for flights around today; signed-in editors only
