@@ -589,14 +589,7 @@ function LineItems({ r, setR, setItem, rate, cardCur, rateCur }: { r: Receipt; s
               TAX
             </button>
           ) : null}
-          <input
-            type="number"
-            step="any"
-            value={Number.isFinite(it.price) ? it.price : ""}
-            onChange={(e) => setItem(k, { price: Number(e.target.value) })}
-            className="w-20 bg-transparent py-1 text-right text-[14px] tabular-nums outline-none"
-            aria-label="Price"
-          />
+          <PriceInput value={it.price} onValue={(price) => setItem(k, { price })} />
           {rate != null && Number.isFinite(it.price) && <span className="w-24 shrink-0 text-right text-[12px] tabular-nums text-muted">{formatMoney(it.price * rate, rateCur ?? cardCur)}</span>}
           <button onClick={() => setR({ ...r, items: r.items.filter((_, j) => j !== k) })} className="text-muted hover:text-danger" aria-label="Remove line">
             <Trash2 className="size-3.5" />
@@ -901,4 +894,32 @@ const ERRAND_TYPES = /convenience|supermarket|grocery|drug\s?store|pharmacy|vend
 /** Small everyday buys that shouldn't become stops in the plan. */
 function isErrand(merchant: string, cat: ExpenseCategory, placeType?: string) {
   return ERRAND_SHOPS.test(merchant) || (!!placeType && ERRAND_TYPES.test(placeType)) || cat === "groceries" || cat === "transit" || cat === "transport" || cat === "gas";
+}
+
+/**
+ * A line's price. While you type it keeps your text as is, so clearing it leaves it empty (not a
+ * stuck "0" that turns "1" into "01"); an empty box counts as 0.
+ */
+function PriceInput({ value, onValue }: { value: number; onValue: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      step="any"
+      inputMode="decimal"
+      value={draft ?? (Number.isFinite(value) ? String(value) : "")}
+      onFocus={(e) => {
+        setDraft(Number.isFinite(value) ? String(value) : "");
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        onValue(e.target.value === "" || !Number.isFinite(n) ? 0 : n);
+      }}
+      onBlur={() => setDraft(null)}
+      className="w-20 bg-transparent py-1 text-right text-[14px] tabular-nums outline-none"
+      aria-label="Price"
+    />
+  );
 }
