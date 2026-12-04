@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { ReceiptButton, ReceiptFlow } from "./ReceiptFlow";
+import { useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { PlanTimesContext, ReceiptButton, ReceiptFlow } from "./ReceiptFlow";
 import { Menu } from "./Menu";
 import { askConfirm } from "./ConfirmDialog";
 import { CurrencySelect } from "./CurrencySelect";
@@ -13,7 +13,7 @@ import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
 import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
 import { PrepaidCards, WalletChips } from "./PrepaidCards";
-import { formatShort, todayISO } from "../lib/dates";
+import { daysBetween, formatShort, todayISO } from "../lib/dates";
 
 export const CAT_COLOR: Record<ExpenseCategory, string> = {
   flights: "#6aa8ff",
@@ -623,6 +623,27 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
   const [receipt, setReceipt] = useState<{ file?: File; expense?: Expense } | null>(null);
   const receipts = lines.filter((l) => l.expense?.kind === "receipt");
   const [folded, toggle] = useFolded("receipts");
+  const planTimes = useContext(PlanTimesContext);
+  // In trip order: by day, then by when that stop or booking happens in the plan (pin number to break
+  // ties); a receipt not linked to anything goes by when it was added
+  const pinOf = (e: Expense) => planTimes.get(e.itemId ?? `res:${e.resId}`);
+  const minutes = (e: Expense) => {
+    const t = pinOf(e)?.start;
+    if (t) return Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+    const d = new Date(e.createdAt ?? 0);
+    return d.getHours() * 60 + d.getMinutes();
+  };
+  const days = new Map<string, Line[]>();
+  for (const l of [...receipts].sort(
+    (a, b) =>
+      (a.date ?? "9999").localeCompare(b.date ?? "9999") ||
+      minutes(a.expense!) - minutes(b.expense!) ||
+      (Number(pinOf(a.expense!)?.label) || 999) - (Number(pinOf(b.expense!)?.label) || 999),
+  )) {
+    const k = l.date ?? "";
+    days.set(k, [...(days.get(k) ?? []), l]);
+  }
+  const dayNo = (d: string) => daysBetween(state.meta.startDate, state.meta.endDate).indexOf(d) + 1;
   return (
     <>
       <section>
@@ -639,21 +660,32 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
         {folded ? null : receipts.length === 0 ? (
           <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">Meals, snacks, convenience stores: snap the receipt and it's itemized, matched to the stop and split.</p>
         ) : (
-          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-            {receipts.map((l) => (
-              <ReceiptRow
-                key={l.id}
-                line={l}
-                items={state.items}
-                reservations={state.reservations}
-                travelers={travelers}
-                currency={currency}
-                readOnly={readOnly}
-                doc={doc}
-                onOpen={(expense) => setReceipt({ expense })}
-              />
+          <div className="space-y-3">
+            {[...days].map(([d, ls]) => (
+              <div key={d}>
+                <div className="mb-1 flex items-baseline justify-between px-1 text-[12px] font-semibold tracking-wide text-muted uppercase">
+                  <span>{d ? `${dayNo(d) > 0 ? `Day ${dayNo(d)} · ` : ""}${formatShort(d)}` : "No date"}</span>
+                  <span className="tabular-nums normal-case">{formatMoney(ls.reduce((n, l) => n + (l.converted ?? 0), 0), currency)}</span>
+                </div>
+                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                  {ls.map((l) => (
+                    <ReceiptRow
+                      key={l.id}
+                      line={l}
+                      pin={pinOf(l.expense!)?.label}
+                      items={state.items}
+                      reservations={state.reservations}
+                      travelers={travelers}
+                      currency={currency}
+                      readOnly={readOnly}
+                      doc={doc}
+                      onOpen={(expense) => setReceipt({ expense })}
+                    />
+                  ))}
+                </ul>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </section>
       {receipt && <ReceiptFlow doc={doc} state={state} file={receipt.file} expense={receipt.expense} onClose={() => setReceipt(null)} />}
@@ -663,6 +695,7 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
 
 function ReceiptRow({
   line,
+  pin,
   items,
   reservations,
   travelers,
@@ -672,6 +705,8 @@ function ReceiptRow({
   onOpen,
 }: {
   line: Line;
+  /** The linked stop's or booking's pin number that day */
+  pin?: string;
   items: TripState["items"];
   reservations: TripState["reservations"];
   travelers: string[];
@@ -695,7 +730,7 @@ function ReceiptRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{line.title}</span>
           <span className="block truncate text-xs text-muted">
-            {[line.date && formatShort(line.date), stop?.name ?? booking?.title, e.receipt?.items.length ? `${e.receipt.items.length} items` : "", e.wallet, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
+            {[pin && (stop || booking) ? `${pin} · ${stop?.name ?? booking?.title}` : (stop?.name ?? booking?.title), e.receipt?.items.length ? `${e.receipt.items.length} items` : "", e.wallet, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
           </span>
         </span>
         <span className="text-right">
