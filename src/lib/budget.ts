@@ -59,9 +59,10 @@ export function budgetLines(state: TripState, convert: (a: number, c: string) =>
   const tripCurrency = state.meta.currency ?? "CAD";
   const cards = new Map((state.meta.wallets ?? []).map((w) => [w.name, w]));
   const rates = walletRates(state, convert);
-  // Top-ups are transfers onto a card, not spending: they're left out (and so stay out of settle-up)
+  // Top-ups are transfers onto a card, not spending: they're left out (and so stay out of settle-up).
+  // Payments between people are not spending either; they're read by paymentsOf instead.
   const lines: Line[] = state.expenses
-    .filter((e) => e.walletKind !== "topup")
+    .filter((e) => e.walletKind !== "topup" && e.kind !== "payment")
     .map((e) => {
       // A card only pays for what it can pay in its own currency; anything else is an ordinary expense
       const card = e.wallet && e.currency === cards.get(e.wallet)?.currency ? cards.get(e.wallet) : undefined;
@@ -271,8 +272,45 @@ export function shareOf(l: Line, t: string): number {
   return l.splitWith.includes(t) ? l.converted / l.splitWith.length : 0;
 }
 
+/** A repayment from one traveler to another (an expense with kind "payment"). Not spending. */
+export interface Payment {
+  id: string;
+  from: string;
+  to: string;
+  /** "Vishal paid Aditya", built from the names as they are now. */
+  title: string;
+  /** In trip currency. */
+  amount: number;
+  originalAmount: number;
+  originalCurrency: string;
+  date?: string;
+  /** How it was paid ("Cash", "e-Transfer"…), if noted. */
+  notes?: string;
+  createdAt: number;
+}
+
+/** Payments between travelers, in trip currency, oldest first. Payments with no exchange rate yet are left out. */
+export function paymentsOf(state: TripState, convert: (a: number, c: string) => number | null): Payment[] {
+  const travelers = travelersOf(state);
+  const tripCurrency = state.meta.currency ?? "CAD";
+  const out: Payment[] = [];
+  for (const e of state.expenses) {
+    if (e.kind !== "payment") continue;
+    const from = e.paidBy;
+    const to = e.splitWith?.[0];
+    if (!from || !to || from === to || !travelers.includes(from) || !travelers.includes(to)) continue;
+    const amount = e.currency === tripCurrency ? e.amount : convert(e.amount, e.currency);
+    if (amount == null) continue;
+    out.push({ id: e.id, from, to, title: `${from} paid ${to}`, amount, originalAmount: e.amount, originalCurrency: e.currency, date: e.date, notes: e.notes, createdAt: e.createdAt });
+  }
+  return out.sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.createdAt - b.createdAt);
+}
+
 export interface LedgerRow {
-  line: Line;
+  /** The budget line behind the row; undefined for a payment. */
+  line?: Line;
+  /** The payment behind the row; undefined for a shared cost. */
+  payment?: Payment;
   title: string;
   date?: string;
   paidBy: string;
@@ -295,8 +333,8 @@ function itemsOf(l: Line, who: string, share: number): { name: string; amount: n
   return e.receipt.items.flatMap((it, k) => (raw[k] > 0 ? [{ name: it.name, amount: (share * raw[k]) / sum }] : []));
 }
 
-/** Every line that moves money between two people, with how much each one is. */
-export function ledgerBetween(lines: Line[], debtor: string, creditor: string) {
+/** Every line that moves money between two people, and their payments, with how much each one is. */
+export function ledgerBetween(lines: Line[], debtor: string, creditor: string, payments: Payment[] = []) {
   const rows: LedgerRow[] = [];
   for (const l of lines) {
     if (l.converted == null || l.splitWith.length === 0) continue;
@@ -313,18 +351,45 @@ export function ledgerBetween(lines: Line[], debtor: string, creditor: string) {
     const share = Math.abs(amount);
     rows.push({ line: l, title: l.title, date: l.date, paidBy: l.paidBy, amount, share, items: itemsOf(l, owner, share) });
   }
+  // A payment from the debtor to the creditor pays the debt down; one the other way adds to it
+  for (const p of payments) {
+    let amount: number;
+    if (p.from === debtor && p.to === creditor) amount = -p.amount;
+    else if (p.from === creditor && p.to === debtor) amount = p.amount;
+    else continue;
+    rows.push({ payment: p, title: p.title, date: p.date, paidBy: p.from, amount, share: Math.abs(amount) });
+  }
   rows.sort((a, b) => (a.date ?? "9999-99-99").localeCompare(b.date ?? "9999-99-99") || a.title.localeCompare(b.title));
   const direct = rows.reduce((sum, r) => sum + r.amount, 0);
   return { rows, direct };
 }
 
-/** Net balance per traveler (+ = is owed) and the fewest transfers to settle up. */
-export function settleUp(lines: Line[], travelers: string[]) {
+/**
+ * Net balance per traveler (+ = is owed) and the transfers to settle up.
+ * simplify: the fewest transfers, so money can pass through someone else. Otherwise each pair settles
+ * what they owe each other directly, one transfer per pair. Payments count against the debts either way.
+ */
+export function settleUp(lines: Line[], travelers: string[], payments: Payment[] = [], simplify = true) {
   const bal = new Map(travelers.map((t) => [t, 0]));
   for (const l of lines) {
     if (l.converted == null || l.splitWith.length === 0) continue;
     bal.set(l.paidBy, (bal.get(l.paidBy) ?? 0) + l.converted);
     for (const t of l.splitWith) bal.set(t, (bal.get(t) ?? 0) - shareOf(l, t));
+  }
+  for (const p of payments) {
+    bal.set(p.from, (bal.get(p.from) ?? 0) + p.amount);
+    bal.set(p.to, (bal.get(p.to) ?? 0) - p.amount);
+  }
+  if (!simplify) {
+    const pairs: { from: string; to: string; amount: number }[] = [];
+    for (let i = 0; i < travelers.length; i++)
+      for (let j = i + 1; j < travelers.length; j++) {
+        // direct > 0: travelers[i] owes travelers[j] that much; < 0: the other way round
+        const direct = ledgerBetween(lines, travelers[i], travelers[j], payments).direct;
+        if (direct > 0.005) pairs.push({ from: travelers[i], to: travelers[j], amount: direct });
+        else if (direct < -0.005) pairs.push({ from: travelers[j], to: travelers[i], amount: -direct });
+      }
+    return { balances: [...bal], transfers: pairs };
   }
   const creditors = [...bal].filter(([, v]) => v > 0.005).sort((a, b) => b[1] - a[1]);
   const debtors = [...bal].filter(([, v]) => v < -0.005).sort((a, b) => a[1] - b[1]);

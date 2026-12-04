@@ -238,6 +238,7 @@ const FIELD_LABEL: Record<string, string> = {
   costCategory: "cost",
   costPaidBy: "cost",
   costSplit: "cost",
+  simplifyDebts: "settle-up",
   image: "photo",
   lat: "location",
   lng: "location",
@@ -284,7 +285,7 @@ function nounFor(map: TrackedMap, v: Record<string, any> | string): string {
     case "reservations":
       return "booking";
     case "expenses":
-      return "expense";
+      return (v as Record<string, any>).kind === "payment" ? "payment" : "expense";
     case "lists":
       return "section";
     case "drafts":

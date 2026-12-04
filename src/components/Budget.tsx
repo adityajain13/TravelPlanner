@@ -11,7 +11,7 @@ import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronDown, ChevronRigh
 import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
-import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, settleUp, totals, travelersOf, walletRates, type Line } from "../lib/budget";
+import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
 import { PrepaidCards, WalletChips } from "./PrepaidCards";
 import { formatShort, todayISO } from "../lib/dates";
 
@@ -52,6 +52,7 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
   const fx = useConverter(currency);
   const travelers = travelersOf(state);
   const lines = useMemo(() => budgetLines(state, fx.convert), [state, fx]);
+  const payments = useMemo(() => paymentsOf(state, fx.convert), [state, fx]);
   const cardRates = useMemo(() => walletRates(state, fx.convert), [state, fx]);
   const { total, unconverted } = totals(lines);
   const [editing, setEditing] = useState<Partial<Expense> | null>(null);
@@ -65,7 +66,18 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
 
       <BudgetCharts lines={lines} state={state} currency={currency} />
 
-      <TravelersAndSettle doc={doc} readOnly={readOnly} travelers={travelers} lines={lines} currency={currency} tripId={tripId} />
+      <TravelersAndSettle
+        doc={doc}
+        readOnly={readOnly}
+        travelers={travelers}
+        lines={lines}
+        currency={currency}
+        tripId={tripId}
+        payments={payments}
+        simplify={state.meta.simplifyDebts ?? true}
+        startDate={state.meta.startDate}
+        endDate={state.meta.endDate}
+      />
 
       <ReceiptsSection doc={doc} state={state} readOnly={readOnly} lines={lines} travelers={travelers} currency={currency} />
 
@@ -155,15 +167,40 @@ function BudgetSummary({
 }
 
 /** Who's splitting the costs, and what each person owes the others. Tap a name to rename them everywhere on the trip. */
-function TravelersAndSettle({ doc, readOnly, travelers, lines, currency, tripId }: { doc: Y.Doc; readOnly: boolean; travelers: string[]; lines: Line[]; currency: string; tripId?: string }) {
+function TravelersAndSettle({
+  doc,
+  readOnly,
+  travelers,
+  lines,
+  currency,
+  tripId,
+  payments,
+  simplify,
+  startDate,
+  endDate,
+}: {
+  doc: Y.Doc;
+  readOnly: boolean;
+  travelers: string[];
+  lines: Line[];
+  currency: string;
+  tripId?: string;
+  payments: Payment[];
+  simplify: boolean;
+  startDate: string;
+  endDate: string;
+}) {
   const [newTraveler, setNewTraveler] = useState("");
   // The name being renamed: `to` is what's typed; `taken` = that name is already on the trip
   const [renaming, setRenaming] = useState<{ from: string; to: string; taken: boolean } | null>(null);
   // Set once a rename is saved or cancelled, so the blur that follows the Enter/Escape doesn't act again
   const settled = useRef(false);
-  const settle = useMemo(() => settleUp(lines, travelers), [lines, travelers]);
+  const settle = useMemo(() => settleUp(lines, travelers, payments, simplify), [lines, travelers, payments, simplify]);
   // The transfer whose reasons are showing ("from>to")
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // The transfer being marked paid ("from>to"), and whether a payment between anyone is being recorded
+  const [payingKey, setPayingKey] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
 
   const startRename = (from: string) => {
     settled.current = false;
@@ -244,6 +281,25 @@ function TravelersAndSettle({ doc, readOnly, travelers, lines, currency, tripId 
       </div>
       {travelers.length > 1 && (
         <div className="mt-3 rounded-xl border border-line p-3 text-sm">
+          {travelers.length > 2 && (
+            <div className="mb-3 flex items-center gap-3 border-b border-line pb-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">Simplify debts</p>
+                <p className="text-[12.5px] text-muted">Fewest payments; money can pass through someone else</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={simplify}
+                aria-label="Simplify debts"
+                disabled={readOnly}
+                onClick={() => updateMeta(doc, { simplifyDebts: !simplify })}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50 ${simplify ? "bg-accent" : "bg-surface-2 ring-1 ring-line"}`}
+              >
+                <span className={`absolute top-0.5 left-0.5 size-5 rounded-full bg-bg shadow transition-transform ${simplify ? "translate-x-5" : ""}`} />
+              </button>
+            </div>
+          )}
           {settle.transfers.length === 0 ? (
             <p className="text-muted">All square.</p>
           ) : (
@@ -251,47 +307,263 @@ function TravelersAndSettle({ doc, readOnly, travelers, lines, currency, tripId 
               {settle.transfers.map((t) => {
                 const key = `${t.from}>${t.to}`;
                 const open = openKey === key;
+                const paying = payingKey === key;
                 return (
                   <li key={key}>
-                    <button type="button" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)} className="flex w-full items-center gap-2 py-0.5 text-left">
-                      <span className="min-w-0">
-                        {t.from} <ArrowRight className="inline size-3.5 text-muted" /> {t.to}
-                      </span>
-                      <span className="ml-auto font-semibold whitespace-nowrap tabular-nums">{formatMoney(t.amount, currency)}</span>
-                      <ChevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
-                    </button>
-                    {open && <TransferLedger from={t.from} to={t.to} amount={t.amount} lines={lines} currency={currency} />}
+                    <div className="flex items-center gap-2">
+                      <button type="button" aria-expanded={open} onClick={() => setOpenKey(open ? null : key)} className="flex min-w-0 flex-1 items-center gap-2 py-0.5 text-left">
+                        <span className="min-w-0">
+                          {t.from} <ArrowRight className="inline size-3.5 text-muted" /> {t.to}
+                        </span>
+                        <span className="ml-auto font-semibold whitespace-nowrap tabular-nums">{formatMoney(t.amount, currency)}</span>
+                        <ChevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+                      </button>
+                      {!readOnly && (
+                        <button
+                          type="button"
+                          aria-expanded={paying}
+                          onClick={() => setPayingKey(paying ? null : key)}
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${paying ? "bg-accent text-on-accent" : "bg-surface-2 hover:text-accent"}`}
+                        >
+                          Mark paid
+                        </button>
+                      )}
+                    </div>
+                    {open && <TransferLedger from={t.from} to={t.to} amount={t.amount} lines={lines} currency={currency} payments={payments} />}
+                    {paying && (
+                      <PaymentForm
+                        doc={doc}
+                        from={t.from}
+                        to={t.to}
+                        amount={t.amount}
+                        currency={currency}
+                        startDate={startDate}
+                        endDate={endDate}
+                        onClose={() => setPayingKey(null)}
+                      />
+                    )}
                   </li>
                 );
               })}
             </ul>
           )}
+          {!readOnly && (
+            <div className={settle.transfers.length ? "mt-3 border-t border-line pt-3" : undefined}>
+              {recording ? (
+                <PaymentForm travelers={travelers} currency={currency} startDate={startDate} endDate={endDate} onClose={() => setRecording(false)} doc={doc} />
+              ) : (
+                <button type="button" onClick={() => setRecording(true)} className="flex items-center gap-1.5 text-sm font-semibold text-accent">
+                  <Plus className="size-3.5" /> Record a payment
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
+      {payments.length > 0 && <PaymentsList doc={doc} payments={payments} readOnly={readOnly} currency={currency} />}
     </section>
   );
 }
 
-/** Why `from` owes `to`: each shared cost between the two, and what's evened out through other people. */
-function TransferLedger({ from, to, amount, lines, currency }: { from: string; to: string; amount: number; lines: Line[]; currency: string }) {
-  const ledger = useMemo(() => ledgerBetween(lines, from, to), [lines, from, to]);
+const PAYMENT_METHODS = ["Cash", "e-Transfer", "Card", "Other"];
+
+/**
+ * Records a payment from one traveler to another, in the trip currency. `from`/`to` are fixed when
+ * marking a suggested transfer paid; otherwise they're picked from the people chips.
+ */
+function PaymentForm({
+  doc,
+  travelers,
+  from,
+  to,
+  amount,
+  currency,
+  startDate,
+  endDate,
+  onClose,
+}: {
+  doc: Y.Doc;
+  travelers?: string[];
+  from?: string;
+  to?: string;
+  amount?: number;
+  currency: string;
+  startDate: string;
+  endDate: string;
+  onClose: () => void;
+}) {
+  const fixed = from !== undefined && to !== undefined;
+  const [payer, setPayer] = useState<string | undefined>(from);
+  const [payee, setPayee] = useState<string | undefined>(to);
+  const [value, setValue] = useState(amount != null ? String(Math.round(amount * 100) / 100) : "");
+  const today = todayISO();
+  const [date, setDate] = useState<string | undefined>(today >= startDate && today <= endDate ? today : endDate);
+  const [method, setMethod] = useState<string | undefined>();
+  const n = Number(value);
+  const ok = !!payer && !!payee && payer !== payee && n > 0 && !!date;
+
+  const save = () => {
+    if (!ok) return;
+    saveExpense(doc, {
+      kind: "payment",
+      title: `${payer} paid ${payee}`,
+      amount: n,
+      currency,
+      category: "other",
+      date,
+      paidBy: payer,
+      splitWith: [payee!],
+      notes: method,
+    });
+    onClose();
+  };
+
+  const chips = (label: string, value: string | undefined, other: string | undefined, set: (v: string) => void) => (
+    <div className="flex items-start gap-2">
+      <span className="w-12 shrink-0 pt-1 text-muted">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {(travelers ?? []).map((t) => (
+          <button
+            type="button"
+            key={t}
+            aria-pressed={value === t}
+            disabled={t === other}
+            onClick={() => set(t)}
+            className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-40 ${value === t ? "bg-accent text-on-accent" : "bg-surface text-fg ring-1 ring-line"}`}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+      className="mt-2 space-y-3 rounded-xl bg-surface-2 p-3 text-[13px]"
+    >
+      {fixed ? (
+        <p className="font-semibold">
+          {from} <ArrowRight className="inline size-3.5 text-muted" /> {to}
+        </p>
+      ) : (
+        <>
+          {chips("From", payer, payee, setPayer)}
+          {chips("To", payee, payer, setPayee)}
+        </>
+      )}
+      <div className="flex items-center gap-2">
+        <span className="w-12 shrink-0 text-muted">Amount</span>
+        <input
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="any"
+          aria-label="Amount"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          className="w-28 min-w-0 rounded-md bg-surface px-2 py-1.5 text-right tabular-nums outline-none ring-1 ring-line focus:ring-accent"
+        />
+        <span className="text-muted">{currency}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="w-12 shrink-0 text-muted">Date</span>
+        <DateField value={date} onChange={setDate} className="bg-surface text-[13px]" />
+      </div>
+      <div className="flex items-start gap-2">
+        <span className="w-12 shrink-0 pt-1 text-muted">How</span>
+        <div className="flex flex-wrap gap-1.5">
+          {PAYMENT_METHODS.map((m) => (
+            <button
+              type="button"
+              key={m}
+              aria-pressed={method === m}
+              onClick={() => setMethod(method === m ? undefined : m)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${method === m ? "bg-accent text-on-accent" : "bg-surface text-fg ring-1 ring-line"}`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className="rounded-full px-3 py-1.5 text-xs font-semibold text-muted">
+          Cancel
+        </button>
+        <button type="submit" disabled={!ok} className="rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent disabled:opacity-40">
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/** Payments already made between travelers, under the settle-up box; foldable like the other lists. */
+function PaymentsList({ doc, payments, readOnly, currency }: { doc: Y.Doc; payments: Payment[]; readOnly: boolean; currency: string }) {
+  const [folded, toggle] = useFolded("payments");
+  return (
+    <div className="mt-3">
+      <h3 className="mb-2">
+        <FoldHeading title="Payments" count={payments.length} folded={folded} onToggle={toggle} />
+      </h3>
+      {folded ? null : (
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+          {payments.map((p) => (
+            <li key={p.id} className="group flex items-center gap-3 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{p.title}</p>
+                <p className="text-xs text-muted">{[p.date && formatShort(p.date), p.notes].filter(Boolean).join(" · ") || "Payment"}</p>
+              </div>
+              <span className="shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums">{formatMoney(p.amount, currency)}</span>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={async () => (await askConfirm({ title: "Delete this payment?", body: "The balances go back to how they were before it." })) && removeExpense(doc, p.id)}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger max-md:opacity-100"
+                  title="Delete"
+                  aria-label={`Delete payment ${p.title}`}
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** Why `from` owes `to`: each shared cost between the two, payments between them, and what's evened out through other people. */
+function TransferLedger({ from, to, amount, lines, currency, payments }: { from: string; to: string; amount: number; lines: Line[]; currency: string; payments: Payment[] }) {
+  const ledger = useMemo(() => ledgerBetween(lines, from, to, payments), [lines, from, to, payments]);
   const via = amount - ledger.direct;
   const signed = (n: number) => `${n < 0 ? "−" : "+"}${formatMoney(Math.abs(n), currency)}`;
   return (
     <div className="mt-1.5 mb-2 ml-1 border-l border-line pl-3 text-[13px]">
       {ledger.rows.length === 0 ? (
-        <p className="text-muted">No shared costs paid directly between them.</p>
+        <p className="text-muted">No shared costs or payments between them.</p>
       ) : (
         <ul className="space-y-2">
-          {ledger.rows.map((r, i) => {
-            const payer = r.paidBy;
-            const sharer = r.amount > 0 ? from : to;
-            return (
-              <li key={`${r.line.id}:${i}`} className="flex items-start gap-3">
+          {ledger.rows.map((r, i) =>
+            r.payment ? (
+              <li key={`pay:${r.payment.id}`} className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate">{r.payment.title}</p>
+                  <p className="text-[12px] text-muted">{["Payment", r.payment.date && formatShort(r.payment.date), r.payment.notes].filter(Boolean).join(" · ")}</p>
+                </div>
+                <span className={`shrink-0 whitespace-nowrap tabular-nums ${r.amount < 0 ? "text-muted" : ""}`}>{signed(r.amount)}</span>
+              </li>
+            ) : (
+              <li key={`${r.line?.id}:${i}`} className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate">{r.title}</p>
                   <p className="text-[12px] text-muted">
-                    {payer} paid · {sharer}'s share
+                    {r.paidBy} paid · {r.amount > 0 ? from : to}'s share
                   </p>
                   {r.items && (
                     <p className="mt-0.5 text-[12px] text-muted">
@@ -301,8 +573,8 @@ function TransferLedger({ from, to, amount, lines, currency }: { from: string; t
                 </div>
                 <span className={`shrink-0 whitespace-nowrap tabular-nums ${r.amount < 0 ? "text-muted" : ""}`}>{signed(r.amount)}</span>
               </li>
-            );
-          })}
+            ),
+          )}
         </ul>
       )}
       <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-2 font-semibold">

@@ -101,6 +101,8 @@ export interface TripMeta {
   /** Prepaid travel cards (Suica, PASMO…) loaded with money and paid with, by name. */
   wallets?: Wallet[];
   budget?: number;
+  /** Settle-up: true (default when unset) = fewest payments, money may pass through someone; false = each pair settles directly. */
+  simplifyDebts?: boolean;
   /** People splitting costs; the first is "you". */
   travelers?: string[];
   /** Names as bookings print them → the trip person they are ("aditya jain" → "Me"). */
@@ -229,7 +231,8 @@ export interface Expense {
   shares?: Record<string, number>;
   notes?: string;
   /** A scanned receipt (meals, convenience stores…): shown in Budget → Receipts. */
-  kind?: "receipt";
+  kind?: "receipt" | "payment";
+  /** kind "payment": one person paying another back. `paidBy` paid, `splitWith[0]` received. Not spending (see budget.paymentsOf). */
   receipt?: Receipt;
   /** The stop it was spent at. */
   itemId?: string;

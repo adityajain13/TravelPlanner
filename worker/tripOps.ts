@@ -228,9 +228,11 @@ export function render(snap: Snapshot, role: string): string {
     }
     lines.push("");
   }
-  if (snap.expenses.length) {
+  // Payments between travelers (kind "payment") are settle-up, not spending: left out of the list
+  const spending = snap.expenses.filter((e) => e.kind !== "payment");
+  if (spending.length) {
     lines.push(`## Expenses (trip currency ${meta.currency ?? "CAD"}${meta.budget ? `, budget ${meta.budget}` : ""})`);
-    for (const e of snap.expenses) lines.push(`- ${e.date ?? ""} ${e.title}: ${e.amount} ${e.currency} [${e.category}]${e.paidBy ? ` paid by ${e.paidBy}` : ""}  {id: ${e.id}}`);
+    for (const e of spending) lines.push(`- ${e.date ?? ""} ${e.title}: ${e.amount} ${e.currency} [${e.category}]${e.paidBy ? ` paid by ${e.paidBy}` : ""}  {id: ${e.id}}`);
     lines.push("");
   }
   if (snap.outsideDates.length) {
