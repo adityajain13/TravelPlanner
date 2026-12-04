@@ -61,7 +61,9 @@ export function useRestoreView<T extends string>(tripId: string | undefined, tab
     if (!saved || Date.now() - saved.at > FRESH_MS) {
       // Fresh open on a phone mid-trip: start at today's day
       if (!today || !window.matchMedia("(max-width: 767px)").matches || tabRef.current !== "plan") return;
-      saved = { tab: tabRef.current, anchor: today, offset: 0, top: 0, at: Date.now() };
+      // Land the day's header just under the sticky tabs + day chips, not behind them
+      const sticky = box.current?.querySelector<HTMLElement>(".sticky")?.offsetHeight ?? 0;
+      saved = { tab: tabRef.current, anchor: today, offset: sticky, top: 0, at: Date.now() };
     }
     if (saved.tab !== tabRef.current) setTab(saved.tab);
     restoring.current = true;
