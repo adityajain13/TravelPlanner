@@ -806,6 +806,13 @@ function ExpensesSection({
 }) {
   const bigLines = lines.filter((l) => l.expense?.kind !== "receipt");
   const [folded, toggle] = useFolded("expenses");
+  // By day like the receipts (trip days first, undated last), then in the order they were added
+  const byDay = new Map<string, Line[]>();
+  for (const l of [...bigLines].sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") || (a.expense?.createdAt ?? 0) - (b.expense?.createdAt ?? 0))) {
+    const k = l.date ?? "";
+    byDay.set(k, [...(byDay.get(k) ?? []), l]);
+  }
+  const dayNo = (d: string) => daysBetween(state.meta.startDate, state.meta.endDate).indexOf(d) + 1;
   return (
     <section>
       <div className="mb-2 flex items-center justify-between">
@@ -827,11 +834,21 @@ function ExpensesSection({
       {folded ? null : bigLines.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">No expenses yet. Reservation costs show up here automatically.</p>
       ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
-          {bigLines.map((l) => (
-            <ExpenseRow key={l.id} line={l} currency={currency} travelers={travelers} readOnly={readOnly} doc={doc} onEdit={onEdit} onLink={onLink} />
+        <div className="space-y-3">
+          {[...byDay].map(([d, ls]) => (
+            <div key={d}>
+              <div className="mb-1 flex items-baseline justify-between px-1 text-[12px] font-semibold tracking-wide text-muted uppercase">
+                <span>{d ? `${dayNo(d) > 0 ? `Day ${dayNo(d)} · ` : ""}${formatShort(d)}` : "No date"}</span>
+                <span className="tabular-nums normal-case">{formatMoney(ls.reduce((n, l) => n + (l.converted ?? 0), 0), currency)}</span>
+              </div>
+              <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                {ls.map((l) => (
+                  <ExpenseRow key={l.id} line={l} currency={currency} travelers={travelers} readOnly={readOnly} doc={doc} onEdit={onEdit} onLink={onLink} />
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
       {fetchedAt && <p className="mt-2 text-[10px] text-muted/70">Rates: European Central Bank via Frankfurter, {new Date(fetchedAt).toLocaleDateString()}</p>}
     </section>
@@ -863,7 +880,7 @@ function ExpenseRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{line.title}</p>
         <p className="text-xs text-muted">
-          {[line.date && formatShort(line.date), CATEGORY_LABEL[line.category], line.walletName, travelers.length > 1 && `${line.paidBy} paid`, line.fromReservation && "from reservation", line.fromItem && "from itinerary"]
+          {[CATEGORY_LABEL[line.category], line.walletName, travelers.length > 1 && `${line.paidBy} paid`, line.fromReservation && "from reservation", line.fromItem && "from itinerary"]
             .filter(Boolean)
             .join(" · ")}
         </p>
