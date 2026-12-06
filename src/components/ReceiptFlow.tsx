@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
 import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
-import { saveExpense, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type Reservation, type TripState, type Wallet } from "../lib/trips";
+import { saveExpense, walletFor, walletsOf, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type Reservation, type TripState, type Wallet } from "../lib/trips";
 import { travelersOf, walletRates } from "../lib/budget";
 import { formatMoney, useConverter } from "../lib/fx";
 import { WalletChips } from "./PrepaidCards";
@@ -76,9 +76,10 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   const [charged, setCharged] = useState<number | undefined>(expense?.charged);
   const cardCur = expense?.chargedCurrency ?? currency0;
   // Paid with a prepaid card (Suica…): the card's owner paid, and its loaded rate gives the trip-currency value
-  const wallets = state.meta.wallets ?? [];
-  const [wallet, setWallet] = useState<string | undefined>(expense?.wallet);
-  const card = wallets.find((w) => w.name === wallet);
+  const wallets = walletsOf(state.meta);
+  // Held as a card id (an expense saved before ids names its card: it resolves to the same card)
+  const [wallet, setWallet] = useState<string | undefined>(walletFor({ wallets }, expense?.wallet)?.id);
+  const card = walletFor({ wallets }, wallet);
   const fx = useConverter(currency0);
   const cardRates = useMemo(() => walletRates(state, fx.convert), [state, fx]);
   const started = useRef(false);
@@ -123,7 +124,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
         // A transit IC card (Suica…) paid it: when the trip has just the one card, that's the one
         if (out.payment === "ic" && !expense && wallets.length === 1) {
           const w = wallets[0];
-          setWallet(w.name);
+          setWallet(w.id);
           setCur(w.currency);
           setPaidBy(w.owner);
         }
@@ -205,13 +206,13 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
       items: x.items.map((it, j) => (j === k ? { ...it, ...patch } : it)),
     }));
   // The card amount only counts when the receipt is in another currency than the card's
-  const cardRate = card && cur === card.currency ? cardRates.get(card.name) : undefined;
+  const cardRate = card && cur === card.currency ? cardRates.get(card.id) : undefined;
   const cardCharge = cardRate == null && cur !== cardCur && charged != null && Number.isFinite(charged) && charged > 0 ? charged : undefined;
   const rate = useMemo(() => (cardCharge != null && total ? cardCharge / total : undefined), [cardCharge, total]);
   // What the amounts show after them: the trip's value at the card's rate, else the typed card amount
   const shown = cardRate != null ? { rate: cardRate, cur: currency0 } : rate != null ? { rate, cur: cardCur } : undefined;
   const pickCard = (w?: Wallet) => {
-    setWallet(w?.name);
+    setWallet(w?.id);
     if (w) {
       setPaidBy(w.owner);
       setCur(w.currency);
@@ -225,7 +226,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
     const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
     // The stop for the receipt goes into the day's plan, and the receipt is linked to it
     const newId = addToPlan && canAdd && spotIndex != null && date ? addPlace(doc, `day:${date}`, placeNow, spotIndex, { destination: state.meta.destination, near: current?.near ?? state.meta.center }) : undefined;
-    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, resId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.name });
+    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, resId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.id });
     onClose();
   };
 

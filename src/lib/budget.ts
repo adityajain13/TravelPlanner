@@ -1,4 +1,4 @@
-import type { CostSplit, Expense, ExpenseCategory, Item, Reservation, ReservationType, TripState } from "./trips";
+import { walletFor, walletsOf, type CostSplit, type Expense, type ExpenseCategory, type Item, type Reservation, type ReservationType, type TripState } from "./trips";
 import { lineCosts } from "./receipt";
 
 export const CATEGORIES: ExpenseCategory[] = ["flights", "lodging", "car", "transit", "food", "drinks", "sightseeing", "activities", "shopping", "gas", "groceries", "other"];
@@ -46,6 +46,8 @@ export interface Line {
   fromItem?: boolean;
   item?: Item;
   expense?: Expense;
+  /** The prepaid card the expense was paid with, by name. */
+  walletName?: string;
 }
 
 const people = (c: CostSplit, travelers: string[]) => {
@@ -57,17 +59,17 @@ const people = (c: CostSplit, travelers: string[]) => {
 export function budgetLines(state: TripState, convert: (a: number, c: string) => number | null): Line[] {
   const travelers = travelersOf(state);
   const tripCurrency = state.meta.currency ?? "CAD";
-  const cards = new Map((state.meta.wallets ?? []).map((w) => [w.name, w]));
   const rates = walletRates(state, convert);
   // Top-ups are transfers onto a card, not spending: they're left out (and so stay out of settle-up).
   // Payments between people are not spending either; they're read by paymentsOf instead.
   const lines: Line[] = state.expenses
     .filter((e) => e.walletKind !== "topup" && e.kind !== "payment")
     .map((e) => {
+      const onCard = walletFor(state.meta, e.wallet);
       // A card only pays for what it can pay in its own currency; anything else is an ordinary expense
-      const card = e.wallet && e.currency === cards.get(e.wallet)?.currency ? cards.get(e.wallet) : undefined;
+      const card = onCard && e.currency === onCard.currency ? onCard : undefined;
       // Spending on a card counts at the rate the card was loaded at, unless the card amount is known
-      const rate = card && e.charged == null ? rates.get(card.name) : undefined;
+      const rate = card && e.charged == null ? rates.get(card.id) : undefined;
       const owner = card && travelers.includes(card.owner) ? card.owner : undefined;
       return {
         id: e.id,
@@ -81,6 +83,7 @@ export function budgetLines(state: TripState, convert: (a: number, c: string) =>
         splitWith: e.shares ? Object.keys(e.shares).filter((t) => travelers.includes(t)) : e.splitWith?.filter((t) => travelers.includes(t)).length ? e.splitWith.filter((t) => travelers.includes(t)) : travelers,
         shares: e.shares,
         expense: e,
+        walletName: onCard?.name,
       };
     });
   for (const r of state.reservations) {
@@ -186,6 +189,7 @@ export function lineForItem(it: Item, state: TripState): Line {
 
 /** A prepaid card's money: what was loaded, what it cost in the trip currency, what's been spent, and what's left. */
 export interface WalletSummary {
+  id: string;
   name: string;
   owner: string;
   currency: string;
@@ -210,8 +214,8 @@ export interface WalletSummary {
  * top-up in another currency is left out of the card's totals (the UI sets the currency to the card's).
  */
 export function walletSummary(state: TripState, convert: (a: number, c: string) => number | null): WalletSummary[] {
-  return (state.meta.wallets ?? []).map((w) => {
-    const mine = state.expenses.filter((e) => e.wallet === w.name && e.currency === w.currency);
+  return walletsOf(state.meta).map((w) => {
+    const mine = state.expenses.filter((e) => e.currency === w.currency && walletFor(state.meta, e.wallet)?.id === w.id);
     const topups = mine.filter((e) => e.walletKind === "topup");
     const spends = mine.filter((e) => e.walletKind !== "topup");
     const loaded = topups.reduce((a, e) => a + e.amount, 0);
@@ -219,6 +223,7 @@ export function walletSummary(state: TripState, convert: (a: number, c: string) 
     const loadedCost = costs.every((c) => c != null) ? costs.reduce((a, c) => a + (c ?? 0), 0) : undefined;
     const spent = spends.reduce((a, e) => a + e.amount, 0);
     return {
+      id: w.id,
       name: w.name,
       owner: w.owner,
       currency: w.currency,
@@ -233,10 +238,10 @@ export function walletSummary(state: TripState, convert: (a: number, c: string) 
   });
 }
 
-/** Trip currency per unit of each card's currency, for the cards that have been loaded. */
+/** Trip currency per unit of each card's currency, for the cards that have been loaded (keyed by card id). */
 export function walletRates(state: TripState, convert: (a: number, c: string) => number | null): Map<string, number> {
   const out = new Map<string, number>();
-  for (const w of walletSummary(state, convert)) if (w.rate != null) out.set(w.name, w.rate);
+  for (const w of walletSummary(state, convert)) if (w.rate != null) out.set(w.id, w.rate);
   return out;
 }
 

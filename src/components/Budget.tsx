@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
 import type * as Y from "yjs";
 import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronDown, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
-import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
+import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, walletFor, walletsOf, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
 import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
@@ -93,7 +93,7 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
         onLink={setLinked}
       />
 
-      {editing && <ExpenseForm doc={doc} travelers={travelers} initial={editing} wallets={state.meta.wallets} cardRates={cardRates} tripCurrency={currency} onClose={() => setEditing(null)} />}
+      {editing && <ExpenseForm doc={doc} travelers={travelers} initial={editing} wallets={walletsOf(state.meta)} cardRates={cardRates} tripCurrency={currency} onClose={() => setEditing(null)} />}
       {linked && (
         <ExpenseForm
           doc={doc}
@@ -730,7 +730,7 @@ function ReceiptRow({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{line.title}</span>
           <span className="block truncate text-xs text-muted">
-            {[pin && (stop || booking) ? `${pin} · ${stop?.name ?? booking?.title}` : (stop?.name ?? booking?.title), e.receipt?.items.length ? `${e.receipt.items.length} items` : "", e.wallet, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
+            {[pin && (stop || booking) ? `${pin} · ${stop?.name ?? booking?.title}` : (stop?.name ?? booking?.title), e.receipt?.items.length ? `${e.receipt.items.length} items` : "", line.walletName, travelers.length > 1 && `${line.paidBy} paid`, split].filter(Boolean).join(" · ")}
           </span>
         </span>
         <span className="text-right">
@@ -863,7 +863,7 @@ function ExpenseRow({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{line.title}</p>
         <p className="text-xs text-muted">
-          {[line.date && formatShort(line.date), CATEGORY_LABEL[line.category], line.expense?.wallet, travelers.length > 1 && `${line.paidBy} paid`, line.fromReservation && "from reservation", line.fromItem && "from itinerary"]
+          {[line.date && formatShort(line.date), CATEGORY_LABEL[line.category], line.walletName, travelers.length > 1 && `${line.paidBy} paid`, line.fromReservation && "from reservation", line.fromItem && "from itinerary"]
             .filter(Boolean)
             .join(" · ")}
         </p>
@@ -923,7 +923,8 @@ export function ExpenseForm({
   tripCurrency?: string;
   onClose: () => void;
 }) {
-  const [e, setE] = useState<Partial<Expense>>({ splitWith: travelers, ...initial });
+  // An expense saved before card ids existed names its card: point it at the card's id so the chip shows as picked
+  const [e, setE] = useState<Partial<Expense>>({ splitWith: travelers, ...initial, wallet: walletFor({ wallets }, initial.wallet)?.id });
   const [view, setView] = useState<"form" | "category">("form");
   const [people, setPeople] = useState(travelers);
   const set = (p: Partial<Expense>) => setE((x) => ({ ...x, ...p }));
@@ -934,9 +935,9 @@ export function ExpenseForm({
   const per = e.amount && split.length ? e.amount / split.length : 0;
   const payer = e.paidBy ?? people[0];
   // A card pays in its own currency, and whoever owns it is the payer
-  const card = linked ? undefined : wallets.find((w) => w.name === e.wallet);
-  const cardRate = card ? cardRates?.get(card.name) : undefined;
-  const pickCard = (w?: Wallet) => set(w ? { wallet: w.name, paidBy: w.owner, currency: w.currency, ...(mode === "none" ? { splitWith: [w.owner] } : {}) } : { wallet: undefined });
+  const card = linked ? undefined : walletFor({ wallets }, e.wallet);
+  const cardRate = card ? cardRates?.get(card.id) : undefined;
+  const pickCard = (w?: Wallet) => set(w ? { wallet: w.id, paidBy: w.owner, currency: w.currency, ...(mode === "none" ? { splitWith: [w.owner] } : {}) } : { wallet: undefined });
 
   const save = () => {
     const splitWith = everyone ? undefined : split;

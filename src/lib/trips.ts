@@ -98,8 +98,8 @@ export interface TripMeta {
   travelMode?: import("./routing").TravelMode;
   /** Budget: everything is totalled in this currency (ISO code, e.g. "CAD"). */
   currency?: string;
-  /** Prepaid travel cards (Suica, PASMO…) loaded with money and paid with, by name. */
-  wallets?: Wallet[];
+  /** Prepaid travel cards (Suica, PASMO…) loaded with money and paid with. Read them with walletsOf. */
+  wallets?: StoredWallet[];
   budget?: number;
   /** Settle-up: true (default when unset) = fewest payments, money may pass through someone; false = each pair settles directly. */
   simplifyDebts?: boolean;
@@ -125,12 +125,17 @@ export interface TripMeta {
 
 /** A prepaid stored-value card: loaded with top-ups, then paid with (see budget.walletSummary). */
 export interface Wallet {
+  /** Stable id; expenses point at it through `wallet`. Names don't have to be unique (name + owner do). */
+  id: string;
   name: string;
   /** The traveller whose card it is (their money; the payer of anything paid with it). */
   owner: string;
   /** Currency the card holds, e.g. "JPY". */
   currency: string;
 }
+
+/** A card as saved. Cards saved before ids existed have none (walletsOf gives them one). */
+export type StoredWallet = Omit<Wallet, "id"> & { id?: string };
 
 export type ReservationType = "flight" | "lodging" | "car" | "train" | "restaurant" | "other";
 
@@ -244,7 +249,7 @@ export interface Expense {
   chargedCurrency?: string;
   /** "topup": money loaded onto a prepaid card (not spending). "adjust": balance correction for untracked taps. */
   walletKind?: "topup" | "adjust";
-  /** The prepaid card this was paid with (or, for a top-up, loaded onto), e.g. "Suica". Missing = credit card / cash. */
+  /** The prepaid card this was paid with (or, for a top-up, loaded onto): its Wallet id. Older expenses hold the card's name (see walletFor). Missing = credit card / cash. */
   wallet?: string;
   createdAt: number;
 }
@@ -497,22 +502,92 @@ export const removeExpense = (doc: Y.Doc, id: string, origin: EditOrigin = ME) =
 
 /* ---- Prepaid cards ---- */
 
-const walletsOf = (doc: Y.Doc): Wallet[] => (doc.getMap("meta").get("wallets") as Wallet[] | undefined) ?? [];
+/** Id a card had before ids existed: its name, prefixed so it can't clash with a nanoid. */
+const legacyId = (name: string) => `w:${name}`;
+const isLegacyId = (id: string) => id.startsWith("w:");
 
-/** Adds a card to the trip. False when the name is empty or already taken. */
-export function addWallet(doc: Y.Doc, w: Wallet, origin: EditOrigin = ME): boolean {
+/** Every card on a trip, each with an id (a card saved before ids existed gets `w:${name}` until it is edited). */
+export function walletsOf(meta: Pick<TripMeta, "wallets">): Wallet[] {
+  return (meta.wallets ?? []).map((w) => ({ ...w, id: w.id || legacyId(w.name) }));
+}
+
+/**
+ * The card an expense's `wallet` value points at: by id first, then by name (expenses saved before ids).
+ * When two cards share that name, the one saved before ids wins, since a bare name could only have meant that one.
+ */
+export function walletFor(meta: Pick<TripMeta, "wallets">, ref?: string): Wallet | undefined {
+  if (!ref) return undefined;
+  const list = walletsOf(meta);
+  const byId = list.find((w) => w.id === ref);
+  if (byId) return byId;
+  const named = list.filter((w) => w.name === ref);
+  return named.find((w) => isLegacyId(w.id)) ?? named[0];
+}
+
+const storedWallets = (doc: Y.Doc): StoredWallet[] => (doc.getMap("meta").get("wallets") as StoredWallet[] | undefined) ?? [];
+
+/** The expenses and top-ups that pay with this card (by id or legacy name). `meta` is the list as it is now. */
+function expensesOn(doc: Y.Doc, meta: Pick<TripMeta, "wallets">, card: Wallet): Y.Map<unknown>[] {
+  return [...doc.getMap<Y.Map<unknown>>("expenses").values()].filter((m) => {
+    const ref = m.get("wallet");
+    return typeof ref === "string" && walletFor(meta, ref)?.id === card.id;
+  });
+}
+
+/** Adds a card with a new id. False when the name is empty or this owner already has a card by that name. */
+export function addWallet(doc: Y.Doc, w: Omit<Wallet, "id">, origin: EditOrigin = ME): boolean {
   const name = w.name.trim();
-  const list = walletsOf(doc);
-  if (!name || list.some((x) => x.name === name)) return false;
-  updateMeta(doc, { wallets: [...list, { ...w, name }] }, origin);
+  const stored = storedWallets(doc);
+  if (!name || walletsOf({ wallets: stored }).some((x) => x.name === name && x.owner === w.owner)) return false;
+  updateMeta(doc, { wallets: [...stored, { id: nanoid(8), name, owner: w.owner, currency: w.currency }] }, origin);
   return true;
 }
 
-/** Removes a card, but only when no expense or top-up uses it. False when something still does. */
-export function removeWallet(doc: Y.Doc, name: string, origin: EditOrigin = ME): boolean {
-  const used = [...doc.getMap<Y.Map<unknown>>("expenses").values()].some((m) => m.get("wallet") === name);
-  if (used) return false;
-  updateMeta(doc, { wallets: walletsOf(doc).filter((x) => x.name !== name) }, origin);
+/**
+ * Edits a card's name, owner or currency. `ref` is its id (or its name, for a card saved before ids).
+ * One change: the card is written with an id (a new one if it had none), every expense that paid with it
+ * is pointed at that id, and when the owner changes, their paidBy follows. False when the card is missing,
+ * the name is empty, or the owner already has a card by that name.
+ */
+export function updateWallet(doc: Y.Doc, ref: string, patch: Partial<Pick<Wallet, "name" | "owner" | "currency">>, origin: EditOrigin = ME): boolean {
+  const stored = storedWallets(doc);
+  const meta = { wallets: walletsOf({ wallets: stored }) };
+  const target = walletFor(meta, ref);
+  if (!target) return false;
+  const name = (patch.name ?? target.name).trim();
+  const owner = patch.owner ?? target.owner;
+  if (!name || meta.wallets.some((w) => w.id !== target.id && w.name === name && w.owner === owner)) return false;
+  const next: Wallet = { id: isLegacyId(target.id) ? nanoid(8) : target.id, name, owner, currency: patch.currency ?? target.currency };
+  const at = meta.wallets.findIndex((w) => w.id === target.id);
+  const pointing = expensesOn(doc, meta, target);
+  edit(
+    doc,
+    () => {
+      doc.getMap("meta").set(
+        "wallets",
+        stored.map((w, i) => (i === at ? next : w)),
+      );
+      for (const m of pointing) {
+        if (m.get("wallet") !== next.id) m.set("wallet", next.id);
+        if (owner !== target.owner) m.set("paidBy", owner);
+        // "Suica Vishal top-up" → "Suica top-up": card-made titles follow a rename
+        const title = m.get("title");
+        if (next.name !== target.name && m.get("walletKind") && typeof title === "string" && title.startsWith(target.name)) m.set("title", next.name + title.slice(target.name.length));
+      }
+    },
+    origin,
+  );
+  return true;
+}
+
+/** Removes a card (`ref`: its id or legacy name), but only when no expense or top-up uses it. False when something still does. */
+export function removeWallet(doc: Y.Doc, ref: string, origin: EditOrigin = ME): boolean {
+  const stored = storedWallets(doc);
+  const meta = { wallets: walletsOf({ wallets: stored }) };
+  const target = walletFor(meta, ref);
+  if (!target || expensesOn(doc, meta, target).length) return false;
+  const at = meta.wallets.findIndex((w) => w.id === target.id);
+  updateMeta(doc, { wallets: stored.filter((_, i) => i !== at) }, origin);
   return true;
 }
 
@@ -885,7 +960,7 @@ export function renameTraveler(doc: Y.Doc, from: string, to: string, origin: Edi
     meta.set("travelers", people.length ? people.map(rn) : [next]);
     const aliases = meta.get("travelerAliases") as Record<string, string> | undefined;
     if (aliases && Object.values(aliases).includes(from)) meta.set("travelerAliases", Object.fromEntries(Object.entries(aliases).map(([k, v]) => [k, rn(v)])));
-    const wallets = walletsOf(doc);
+    const wallets = storedWallets(doc);
     if (wallets.some((w) => w.owner === from)) meta.set("wallets", wallets.map((w) => (w.owner === from ? { ...w, owner: next } : w)));
     for (const name of RECORD_MAPS) {
       doc.getMap<Y.Map<unknown>>(name).forEach((m) => {

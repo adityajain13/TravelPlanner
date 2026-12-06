@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type * as Y from "yjs";
-import { ChevronDown, Plus, Trash2, WalletCards } from "lucide-react";
-import { addWallet, removeExpense, removeWallet, saveExpense, type Expense, type TripState, type Wallet } from "../lib/trips";
+import { ChevronDown, Pencil, Plus, Trash2, WalletCards } from "lucide-react";
+import { addWallet, removeExpense, removeWallet, saveExpense, updateWallet, type Expense, type TripState, type Wallet } from "../lib/trips";
 import { travelersOf, walletSummary, type WalletSummary } from "../lib/budget";
 import { formatMoney } from "../lib/fx";
 import { formatShort, todayISO } from "../lib/dates";
@@ -19,16 +19,18 @@ export function looksJapanese(state: TripState) {
   return state.meta.countryCode === "jp" || JAPAN.test(state.meta.destination ?? "") || state.items.some((i) => JAPAN.test(i.address ?? ""));
 }
 
-/** The "Paid with" chips: Card / cash, then one per prepaid card on the trip. */
+/** The "Paid with" chips: Card / cash, then one per prepaid card on the trip. `value` is a card id. */
 export function WalletChips({ wallets, value, onPick }: { wallets: Wallet[]; value?: string; onPick: (w: Wallet | undefined) => void }) {
+  // Names needn't be unique, so a repeated one is told apart by its owner
+  const label = (w: Wallet) => (wallets.filter((x) => x.name === w.name).length > 1 ? `${w.owner}'s ${w.name}` : w.name);
   return (
     <div className="flex flex-wrap gap-1.5">
       <button type="button" onClick={() => onPick(undefined)} className={pill(!value)}>
         Card / cash
       </button>
       {wallets.map((w) => (
-        <button type="button" key={w.name} onClick={() => onPick(w)} className={pill(value === w.name)}>
-          {w.name}
+        <button type="button" key={w.id} onClick={() => onPick(w)} className={pill(value === w.id)}>
+          {label(w)}
         </button>
       ))}
     </div>
@@ -64,7 +66,7 @@ export function PrepaidCards({ doc, state, readOnly, convert }: { doc: Y.Doc; st
       {cards.length > 0 && (
         <ul className="space-y-2">
           {cards.map((c) => (
-            <li key={c.name}>
+            <li key={c.id}>
               <CardRow doc={doc} state={state} card={c} tripCur={tripCur} readOnly={readOnly} />
             </li>
           ))}
@@ -83,20 +85,13 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
 
   const save = () => {
     if (!name.trim()) return setErr("Name the card");
-    if (!addWallet(doc, { name, owner, currency })) return setErr(`A card called ${name.trim()} is already on this trip`);
+    if (!addWallet(doc, { name, owner, currency })) return setErr(`${owner} already has a card called ${name.trim()} on this trip`);
     onDone();
   };
 
   return (
     <form onSubmit={(e) => (e.preventDefault(), save())} className="mb-3 space-y-3 rounded-2xl border border-line bg-surface p-4">
-      <div className="flex flex-wrap gap-1.5">
-        {["Suica", "PASMO", "ICOCA"].map((s) => (
-          <button type="button" key={s} onClick={() => (setName(s), setErr(""))} className={pill(name === s)}>
-            {s}
-          </button>
-        ))}
-      </div>
-      <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="Card name" aria-label="Card name" className={`${FIELD} w-full`} />
+      <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
       <div>
         <p className="mb-1.5 text-xs text-muted">Whose card</p>
         <div className="flex flex-wrap gap-1.5">
@@ -125,6 +120,7 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
 function CardRow({ doc, state, card, tripCur, readOnly }: { doc: Y.Doc; state: TripState; card: WalletSummary; tripCur: string; readOnly: boolean }) {
   const [mode, setMode] = useState<null | "topup" | "balance">(null);
   const [history, setHistory] = useState(false);
+  const [editing, setEditing] = useState(false);
   const cur = card.currency;
   const used = card.topups.length + card.spends.length;
   const rows = [...card.topups, ...card.spends].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.createdAt - a.createdAt);
@@ -139,9 +135,17 @@ function CardRow({ doc, state, card, tripCur, readOnly }: { doc: Y.Doc; state: T
 
   return (
     <div className="rounded-2xl border border-line bg-surface p-4">
-      <p className="truncate text-sm font-semibold">
-        {card.name} <span className="font-normal text-muted">· {card.owner}'s</span>
-      </p>
+      <div className="flex items-start justify-between gap-2">
+        <p className="min-w-0 truncate text-sm font-semibold">
+          {card.name} <span className="font-normal text-muted">· {card.owner}'s</span>
+        </p>
+        {!readOnly && (
+          <button type="button" onClick={() => setEditing(!editing)} aria-expanded={editing} aria-label={`Edit ${card.name}`} className={`grid size-7 shrink-0 place-items-center rounded-md ${editing ? "bg-surface-2 text-fg" : "text-muted hover:text-fg"}`}>
+            <Pencil className="size-3.5" />
+          </button>
+        )}
+      </div>
+      {editing && <EditCardForm doc={doc} state={state} card={card} onDone={() => setEditing(false)} />}
       <p className="font-display text-3xl tabular-nums">{formatMoney(card.balance, cur)}</p>
       <p className="mt-1 text-xs text-muted tabular-nums">{stats}</p>
 
@@ -174,13 +178,59 @@ function CardRow({ doc, state, card, tripCur, readOnly }: { doc: Y.Doc; state: T
       {!readOnly && used === 0 && (
         <button
           type="button"
-          onClick={async () => (await askConfirm({ title: `Remove ${card.name}?`, body: "It leaves the trip's cards." })) && removeWallet(doc, card.name)}
+          onClick={async () => (await askConfirm({ title: `Remove ${card.name}?`, body: "It leaves the trip's cards." })) && removeWallet(doc, card.id)}
           className="mt-3 text-xs font-semibold text-muted hover:text-danger"
         >
           Remove card
         </button>
       )}
     </div>
+  );
+}
+
+/** Inline edit of a card: its name, whose it is, and the currency it holds. */
+function EditCardForm({ doc, state, card, onDone }: { doc: Y.Doc; state: TripState; card: WalletSummary; onDone: () => void }) {
+  const travelers = travelersOf(state);
+  const [name, setName] = useState(card.name);
+  const [owner, setOwner] = useState(card.owner);
+  const [currency, setCurrency] = useState(card.currency);
+  const [err, setErr] = useState("");
+  const used = card.topups.length + card.spends.length;
+
+  const save = () => {
+    if (!name.trim()) return setErr("Name the card");
+    if (name.trim() === card.name && owner === card.owner && currency === card.currency) return onDone();
+    if (!updateWallet(doc, card.id, { name, owner, currency })) return setErr(`${owner} already has a card called ${name.trim()} on this trip`);
+    onDone();
+  };
+
+  return (
+    <form onSubmit={(e) => (e.preventDefault(), save())} className="mt-3 space-y-3 rounded-xl bg-surface-2 p-3">
+      <p className="text-xs font-semibold text-muted">Edit card</p>
+      <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
+      <div>
+        <p className="mb-1.5 text-xs text-muted">Whose card</p>
+        <div className="flex flex-wrap gap-1.5">
+          {travelers.map((t) => (
+            <button type="button" key={t} onClick={() => setOwner(t)} aria-pressed={owner === t} className={pill(owner === t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex items-center justify-between gap-3 text-[14px]">
+        <span className="text-muted">Holds</span>
+        <CurrencySelect value={currency} onChange={(c) => (setCurrency(c), setErr(""))} className="bg-surface text-[14px]" />
+      </div>
+      {used > 0 && currency !== card.currency && <p className="text-[13px] text-muted">Top-ups and spending in {card.currency} stop counting on this card.</p>}
+      {err && <p className="text-[13px] text-danger">{err}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
+          Cancel
+        </button>
+        <button className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Save</button>
+      </div>
+    </form>
   );
 }
 
@@ -225,7 +275,7 @@ function TopUpForm({ doc, state, card, tripCur, onDone }: { doc: Y.Doc; state: T
     if (amount == null || !ok) return;
     saveExpense(doc, {
       walletKind: "topup",
-      wallet: card.name,
+      wallet: card.id,
       title: `${card.name} top-up`,
       amount,
       currency: cur,
@@ -301,7 +351,7 @@ function BalanceForm({ doc, card, onDone }: { doc: Y.Doc; card: WalletSummary; o
     if (!add || gap == null) return;
     saveExpense(doc, {
       walletKind: "adjust",
-      wallet: card.name,
+      wallet: card.id,
       title: `${card.name} · untracked taps`,
       amount: gap,
       currency: cur,
