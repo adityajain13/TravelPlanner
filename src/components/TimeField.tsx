@@ -407,7 +407,6 @@ export function StayField({ value, isDefault, onChange, disabled, className = ""
         <Popover anchor={btn.current} onClose={() => setOpen(false)}>
           <div className="w-52 p-2" onClick={(e) => e.stopPropagation()}>
             <input
-              autoFocus
               value={text}
               onChange={(e) => (setText(e.target.value), setBad(false))}
               onKeyDown={(e) => {
