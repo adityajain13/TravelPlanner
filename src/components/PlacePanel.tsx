@@ -10,6 +10,7 @@ import { fmtTime } from "./TimeField";
 import { PhotoCredit } from "./PhotoCredit";
 import { PinMarker } from "./ItemCard";
 import { GoogleDetails } from "./GoogleDetails";
+import { NavLink } from "./NavLink";
 import { SectionPicker, type SectionTarget } from "./SectionPicker";
 import { WalkButton } from "./WalkButton";
 
@@ -375,14 +376,10 @@ function PlaceLinks({
         <ExternalLink className="size-3.5" /> Google Maps
       </a>
       {from && coords && (
-        <a
-          href={`https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${item.lat},${item.lng}`}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-muted hover:border-accent hover:text-fg"
-        >
+        // coords is [lng, lat]
+        <NavLink from={[from.lat, from.lng]} to={[coords[1], coords[0]]} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-muted hover:border-accent hover:text-fg">
           <Navigation className="size-3.5" /> Directions from previous stop
-        </a>
+        </NavLink>
       )}
       {item.osmId && /^[NWR]\d+$/.test(item.osmId) && (
         <a

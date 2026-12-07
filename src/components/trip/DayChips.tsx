@@ -30,7 +30,8 @@ export function DayChips({
     let raf = 0;
     const update = () => {
       raf = 0;
-      const top = box.getBoundingClientRect().top + 140; // under the sticky tabs and this row
+      // A day counts once its header is in the top part of the list, just under the sticky tabs + this row
+      const top = box.getBoundingClientRect().top + (box.querySelector<HTMLElement>(".sticky")?.offsetHeight ?? 90) + 160;
       let at: string | undefined;
       for (const s of days) {
         const el = document.getElementById(`sec-${s.key}`);

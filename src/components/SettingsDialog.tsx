@@ -9,6 +9,7 @@ import { withNotes, tidyNotes } from "../lib/tidyNotes";
 import { useTheme, type Theme } from "../lib/theme";
 import { useSettings, type Settings, type SettingsScope } from "../lib/settings";
 import { useMe, useTripLayout, type TripLayout } from "../lib/protoTripLayout";
+import { isApple, useNavApp, type NavApp } from "../lib/navApp";
 
 /** App settings (this device). Grouped into sections; each option is a selectable segmented control. */
 export function SettingsDialog({
@@ -29,6 +30,7 @@ export function SettingsDialog({
   const [theme, , setTheme] = useTheme();
   const [travel, setTravel] = useTravelMode();
   const [layout, setLayout] = useTripLayout();
+  const [nav, setNav] = useNavApp();
   const phone = useIsPhone();
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -48,6 +50,7 @@ export function SettingsDialog({
 
         <Section title="Display" first>
           <AppearanceRow theme={theme} onPick={setTheme} />
+          <NavAppRow value={nav} onPick={setNav} />
           {doc && <TripLayoutRow value={layout} onPick={setLayout} />}
           {doc && layout === "b" && people.length >= 2 && <WhoRow tripId={tripId} people={people} />}
           {phone && <TravelModeRow travel={travel} setTravel={setTravel} onClose={onClose} />}
@@ -95,6 +98,25 @@ function AppearanceRow({ theme, onPick }: { theme: Theme; onPick: (t: Theme) => 
     { key: "amoled", icon: <MoonStar />, short: "Black", hint: "True black, for OLED screens" },
   ];
   return <Row title="Appearance" hint={themes.find((t) => t.key === theme)!.hint} value={theme} options={themes} onPick={onPick} />;
+}
+
+/** Which app opens for Directions, on this device. Apple Maps only shows on Apple devices. */
+function NavAppRow({ value, onPick }: { value: NavApp; onPick: (k: NavApp) => void }) {
+  const options: { key: NavApp; short: string }[] = [
+    { key: "ask", short: "Ask" },
+    { key: "google", short: "Google" },
+    { key: "waze", short: "Waze" },
+    ...(isApple() ? [{ key: "apple" as const, short: "Apple" }] : []),
+  ];
+  return (
+    <Row
+      title="Navigation app"
+      hint="Which app opens when you tap Directions. Ask lets you pick each time."
+      value={value}
+      options={options}
+      onPick={onPick}
+    />
+  );
 }
 
 /** Preview of the trip page layouts (Current / A / B), saved on this device. Shown where a trip is open. */

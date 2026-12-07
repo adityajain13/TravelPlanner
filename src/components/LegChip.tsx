@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { BedDouble, Bike, Car, Footprints, Loader2, Plane, TrainFront } from "lucide-react";
 import { formatDistance, formatDuration, MODES, transitIssue, type LegState, type TravelMode } from "../lib/routing";
+import { NavLink } from "./NavLink";
 
 export const MODE_ICON: Record<TravelMode | "flight", React.ReactNode> = {
   drive: <Car className="size-3.5" />,
@@ -12,8 +13,6 @@ export const MODE_ICON: Record<TravelMode | "flight", React.ReactNode> = {
 export const MODE_LABEL: Record<TravelMode, string> = { drive: "Drive", walk: "Walk", bike: "Bike", transit: "Transit" };
 
 /** The travel row between two stops: "🚗 21 min · 8.7 km". Tap to change how you get there. */
-export const GMAPS_MODE: Record<TravelMode, string> = { drive: "driving", walk: "walking", bike: "bicycling", transit: "transit" };
-
 export function LegChip({ mode, state, readOnly, onMode, from, to, label }: { mode: TravelMode; state?: LegState; readOnly?: boolean; onMode: (m: TravelMode) => void; from?: [number, number]; to?: [number, number]; /** "From Hotel X" / "To Hotel X" */ label?: string }) {
   const [open, setOpen] = useState(false);
   const res = typeof state === "object" ? state : null;
@@ -51,14 +50,10 @@ export function LegChip({ mode, state, readOnly, onMode, from, to, label }: { mo
         <span className="min-w-0 truncate" title={(res?.source === "navitime" ? "Train times: NAVITIME (average times)\n" : res?.mode === "transit" && !res.rough ? "Train times: Transitous\n" : "") + (steps?.length ? `${text}\n${steps.map((st) => (st.mode === "WALK" ? `walk ${st.minutes}m` : `${st.name ?? st.mode.toLowerCase()} ${st.minutes}m`)).join(" → ")}` : text)}>{text.replace(" (rough estimate)", " (rough)")}</span>
       </button>
       {from && to && shownMode !== "flight" && (
-        <a
-          href={`https://www.google.com/maps/dir/?api=1&origin=${from[1]},${from[0]}&destination=${to[1]},${to[0]}&travelmode=${GMAPS_MODE[mode]}`}
-          target="_blank"
-          rel="noreferrer"
-          className="shrink-0 text-muted/80 underline-offset-2 hover:text-fg hover:underline"
-        >
+        // from and to are [lng, lat]
+        <NavLink from={[from[1], from[0]]} to={[to[1], to[0]]} mode={mode} className="shrink-0 text-muted/80 underline-offset-2 hover:text-fg hover:underline">
           Directions
-        </a>
+        </NavLink>
       )}
       {res?.rough && transitIssue && !transitIssue.includes("Japan") && <span className="truncate text-[12px] text-danger/80" title={transitIssue}>{transitIssue}</span>}
       {open && (

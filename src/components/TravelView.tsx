@@ -14,7 +14,7 @@ import { PinMarker } from "./ItemCard";
 import { LiveLine } from "./LiveFlight";
 import { fmtTime } from "./TimeField";
 import { RichText, RichLine } from "./RichText";
-import { GMAPS_MODE } from "./LegChip";
+import { NavLink } from "./NavLink";
 import type { Theme } from "../lib/theme";
 import type { Pin, Route } from "./TripMap";
 
@@ -42,8 +42,6 @@ interface Props {
 
 const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const toMin = (t?: string) => (t && /^\d{1,2}:\d{2}/.test(t) ? +t.slice(0, t.indexOf(":")) * 60 + +t.slice(t.indexOf(":") + 1, t.indexOf(":") + 3) : null);
-const dirUrl = (lat: number, lng: number, mode?: TravelMode, placeId?: string) =>
-  `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}${placeId ? `&destination_place_id=${placeId}` : ""}${mode ? `&travelmode=${GMAPS_MODE[mode]}` : ""}`;
 
 type Legs = Map<string, Leg> | undefined;
 
@@ -208,9 +206,9 @@ function NowNextCard({ current, next, legs }: { current?: Item; next?: Item; leg
             return r?.duration ? <p className="text-[13px] text-muted">{formatDuration(r.duration)} from the stop before</p> : null;
           })()}
           {next.lat != null && next.lng != null && (
-            <a href={dirUrl(next.lat, next.lng, legs?.get(next.id)?.mode, next.googlePlaceId)} target="_blank" rel="noreferrer" className="mt-2.5 flex items-center justify-center gap-2 rounded-xl bg-accent py-3 text-[15px] font-bold text-on-accent active:opacity-90">
+            <NavLink to={[next.lat, next.lng]} mode={legs?.get(next.id)?.mode} placeId={next.googlePlaceId} className="mt-2.5 flex items-center justify-center gap-2 rounded-xl bg-accent py-3 text-[15px] font-bold text-on-accent active:opacity-90">
               <Navigation className="size-4" /> Directions
-            </a>
+            </NavLink>
           )}
         </div>
       )}
@@ -252,9 +250,9 @@ function BookingCards({ chips, numbers, color }: { chips: DayChip[]; numbers: Ma
                 </div>
               ))}
           {c.r.lat != null && c.r.lng != null && c.r.type !== "flight" && (
-            <a href={dirUrl(c.r.lat, c.r.lng)} target="_blank" rel="noreferrer" className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-line py-2.5 text-[14px] font-semibold active:bg-surface-2">
+            <NavLink to={[c.r.lat, c.r.lng]} className="mt-3 flex items-center justify-center gap-2 rounded-xl border border-line py-2.5 text-[14px] font-semibold active:bg-surface-2">
               <Navigation className="size-4" /> Directions
-            </a>
+            </NavLink>
           )}
         </div>
       ))}
@@ -348,9 +346,9 @@ function TonightCard({ tonight }: { tonight: Reservation }) {
         {tonight.address && <p className="truncate text-[13px] text-muted">{tonight.address}</p>}
       </div>
       {tonight.lat != null && tonight.lng != null && (
-        <a href={dirUrl(tonight.lat, tonight.lng)} target="_blank" rel="noreferrer" className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent" aria-label="Directions to the hotel">
+        <NavLink to={[tonight.lat, tonight.lng]} className="grid size-11 shrink-0 place-items-center rounded-full bg-accent text-on-accent" aria-label="Directions to the hotel">
           <Navigation className="size-4" />
-        </a>
+        </NavLink>
       )}
     </div>
   );
@@ -376,9 +374,9 @@ function ViaRow({ it }: { it: Item }) {
     <div className="mx-3 flex items-center gap-3 py-1.5 pl-[4.25rem] text-[14px] text-muted">
       <span className="min-w-0 flex-1 truncate">Via {it.name}</span>
       {it.lat != null && it.lng != null && (
-        <a href={dirUrl(it.lat, it.lng, undefined, it.googlePlaceId)} target="_blank" rel="noreferrer" className="grid size-9 shrink-0 place-items-center rounded-full border border-line active:bg-surface-2" aria-label={`Directions via ${it.name}`}>
+        <NavLink to={[it.lat, it.lng]} placeId={it.googlePlaceId} className="grid size-9 shrink-0 place-items-center rounded-full border border-line active:bg-surface-2" aria-label={`Directions via ${it.name}`}>
           <Navigation className="size-3.5" />
-        </a>
+        </NavLink>
       )}
     </div>
   );
@@ -402,9 +400,9 @@ function StopRow({ it, n, dimmed, color, open, onToggle, mode, current, weekday 
           </span>
         </button>
         {it.lat != null && it.lng != null && (
-          <a href={dirUrl(it.lat, it.lng, mode, it.googlePlaceId)} target="_blank" rel="noreferrer" className="grid size-11 shrink-0 place-items-center rounded-full border border-line active:bg-surface-2" aria-label={`Directions to ${it.name}`}>
+          <NavLink to={[it.lat, it.lng]} mode={mode} placeId={it.googlePlaceId} className="grid size-11 shrink-0 place-items-center rounded-full border border-line active:bg-surface-2" aria-label={`Directions to ${it.name}`}>
             <Navigation className="size-4" />
-          </a>
+          </NavLink>
         )}
       </div>
       {open && (
