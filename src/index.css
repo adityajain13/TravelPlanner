@@ -224,3 +224,15 @@ input[type="number"]::-webkit-outer-spin-button {
 html[data-dragging] .tp-drag-hide {
   visibility: hidden;
 }
+
+/* A disabled action button reads as off: grey, not a faded accent (unlayered, so it beats the utilities) */
+button:disabled.bg-accent {
+  background-color: var(--color-surface-2);
+  color: var(--color-muted);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  opacity: 1;
+  cursor: not-allowed;
+}
+button:disabled:not([class*="cursor-"]) {
+  cursor: not-allowed;
+}

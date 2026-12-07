@@ -111,7 +111,7 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
         <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Add card</button>
+        <button disabled={!name.trim()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Add card</button>
       </div>
     </form>
   );
@@ -228,7 +228,7 @@ function EditCardForm({ doc, state, card, onDone }: { doc: Y.Doc; state: TripSta
         <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Save</button>
+        <button disabled={!name.trim()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Save</button>
       </div>
     </form>
   );

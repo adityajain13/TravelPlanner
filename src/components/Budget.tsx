@@ -1041,7 +1041,7 @@ export function ExpenseForm({
                   <Trash2 className="size-4" /> Delete
                 </button>
               )}
-              <button className="rounded-full bg-accent px-8 py-2.5 text-[15px] font-bold text-on-accent">Save</button>
+              <button disabled={!linked && (!e.title?.trim() || !e.amount)} className="rounded-full bg-accent px-8 py-2.5 text-[15px] font-bold text-on-accent">Save</button>
             </div>
           </form>
         )}

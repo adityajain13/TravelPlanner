@@ -422,7 +422,7 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
         {who.map((p, i) => (
           <PersonFields key={p.id ?? `new-${p.traveler}`} p={p} multi={multi} onPatch={(patch) => setPerson(i, patch)} />
         ))}
-        <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-60">
+        <button disabled={busy || !r.title?.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-60">
           {busy && <Loader2 className="size-4 animate-spin" />} Save
         </button>
       </form>

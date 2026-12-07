@@ -42,7 +42,7 @@ export function AddSection({ onAdd }: { onAdd: (title: string) => void }) {
               placeholder="Or name it…"
               className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[14px] outline-none focus:border-accent"
             />
-            <button className="rounded-lg bg-accent px-3 text-[13px] font-bold text-on-accent">Add</button>
+            <button disabled={!custom.trim()} className="rounded-lg bg-accent px-3 text-[13px] font-bold text-on-accent">Add</button>
           </form>
         </div>
       )}
