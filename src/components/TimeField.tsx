@@ -84,7 +84,6 @@ export function TimeField({ value, onChange, placeholder = "Add time", disabled,
         <Popover anchor={btn.current} onClose={() => setOpen(false)}>
           <div className="w-52 p-2">
             <input
-              autoFocus
               value={text}
               onChange={(e) => (setText(e.target.value), setBad(false))}
               onKeyDown={(e) => {
