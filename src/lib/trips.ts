@@ -75,6 +75,8 @@ export interface Item extends CostSplit {
   rideLate?: number;
   /** How you get here from the previous stop of the day; falls back to the trip default. */
   travelMode?: import("./routing").TravelMode;
+  /** Extra minutes added to the way here (traffic, parking…). */
+  travelBuffer?: number;
   /** The forwarded email (inbox row) this came from. */
   inboxId?: string;
   /** Imported stop whose pin came from the careful booking lookup (older imports get re-checked once). */
@@ -113,6 +115,8 @@ export interface TripMeta {
   dayColors?: Record<string, string>;
   /** Travel mode for the leg back to the hotel, per day section. */
   hotelLegModes?: Record<string, import("./routing").TravelMode>;
+  /** Extra minutes on hotel / airport / booking legs, keyed like hotelLegModes. */
+  legBuffers?: Record<string, number>;
   /** When each day starts (auto stop times), by ISO date. */
   dayStarts?: Record<string, string>;
   /** Name of the plan each day uses now (days with drafts), by ISO date; default "Original". */

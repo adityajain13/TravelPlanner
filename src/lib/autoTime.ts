@@ -31,7 +31,7 @@ const up5 = (min: number) => Math.ceil(min / 5 - 1e-9) * 5;
  */
 export function autoTimes(
   items: Item[],
-  legs: Map<string, { state?: LegState; who?: string[] }> | undefined,
+  legs: Map<string, { state?: LegState; who?: string[]; buffer?: number }> | undefined,
   start: string,
   landed?: string,
   people: string[] = [],
@@ -49,7 +49,8 @@ export function autoTimes(
       if (k !== id && !k.startsWith(`${id}#`)) continue;
       if (person !== "*" && l.who && !l.who.includes(person)) continue;
       const st = l.state;
-      return typeof st === "object" && st.mode !== "flight" && st.duration ? st.duration / 60 : 0;
+      const route = typeof st === "object" && st.mode !== "flight" && st.duration ? st.duration / 60 : 0;
+      return route + (l.buffer ?? 0);
     }
     return 0;
   };

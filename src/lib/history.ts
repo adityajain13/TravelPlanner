@@ -245,6 +245,8 @@ const FIELD_LABEL: Record<string, string> = {
   lng: "location",
   address: "location",
   travelMode: "travel mode",
+  travelBuffer: "travel buffer",
+  legBuffers: "travel buffer",
   checks: "checklist",
   who: "people",
   travelers: "people",

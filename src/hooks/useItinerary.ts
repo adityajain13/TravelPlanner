@@ -22,7 +22,7 @@ export function useItinerary(state: TripState | null, opts: { focus: string | nu
   const flights = useMemo(() => airportPins(state, view, airportDb, focus), [airportDb, state, view, focus]);
   // Route every direct leg (stop to stop, hotel, airports); cached per device
   const legResults = useLegs(view?.legs.map((l) => l.req) ?? []);
-  const legsDirect = useMemo(() => legsByPlan(view?.legs ?? [], legResults), [view, legResults]);
+  const legsDirect = useMemo(() => legsByPlan(view?.legs ?? [], legResults, state), [view, legResults, state]);
   // Times from the direct legs only; bookings between two stops are then slotted from those times
   const timed1 = useMemo(() => withAutoTimes(view, state, autoOn, legsDirect), [view, state, autoOn, legsDirect]);
   const via = useMemo(() => (state ? viaLegs(timed1.sections, state, view?.legs ?? []) : NO_VIA), [timed1, state, view]);
@@ -31,7 +31,7 @@ export function useItinerary(state: TripState | null, opts: { focus: string | nu
   const results = useMemo(() => new Map([...legResults, ...viaResults]), [legResults, viaResults]);
   const legs = useMemo(() => mergeLegs(view?.legs ?? [], via), [view, via]);
   const routes = useMemo(() => mapRoutes(legs, results, focus, viewing), [legs, results, focus, viewing]);
-  const legsBySection = useMemo(() => legsByPlan(legs, results), [legs, results]);
+  const legsBySection = useMemo(() => legsByPlan(legs, results, state), [legs, results, state]);
   const timed = useMemo(() => withAutoTimes(view, state, autoOn, legsBySection, via.slots), [view, state, autoOn, legsBySection, via]);
   return { view, flights, legResults: results, routes, legsBySection, timed };
 }

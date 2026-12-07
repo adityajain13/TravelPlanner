@@ -4,7 +4,7 @@ import { askConfirm } from "../ConfirmDialog";
 import { Section } from "../Section";
 import { dayChips } from "../../lib/dayChips";
 import { receiptsLabel } from "./receiptsLabel";
-import { addPlace, addSection, changeItem, setLegMode, setCollapsed, setMetaEntry } from "../../lib/itemActions";
+import { addPlace, addSection, changeItem, setLegBuffer, setLegMode, setCollapsed, setMetaEntry } from "../../lib/itemActions";
 import { addItem, moveItems, patchReservation, removeItem, removeList, renameList, updateItem } from "../../lib/trips";
 import { GotItContext } from "../ChangedBooking";
 import { dayProps } from "./dayProps";
@@ -65,6 +65,7 @@ export function ItinerarySection({ c, s, si }: { c: PlanContext; s: PlanSection;
         bookingReceipts={(resIds) => receiptsLabel(state.expenses, resIds, "res")}
         legs={legsBySection.get(s.writeKey ?? s.key)}
         onLegMode={(legId, m) => setLegMode(doc, state, s.key, legId, m)}
+        onLegBuffer={readOnly ? undefined : (legId, b) => setLegBuffer(doc, state, s.key, legId, b)}
         onChipClick={(r) => !readOnly && setEditingRes(r)}
         walkOn={walkOn}
         onToggleWalk={toggleWalk}

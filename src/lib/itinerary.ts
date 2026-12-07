@@ -399,11 +399,19 @@ export function mapRoutes(legs: Itinerary["legs"], legResults: Map<string, LegSt
     });
 }
 
-export function legsByPlan(legs: Itinerary["legs"], legResults: Map<string, LegState>) {
-  const m = new Map<string, Map<string, { mode: TravelMode; state?: LegState | undefined; from: [number, number]; to: [number, number]; label?: string; who?: string[] }>>();
+export function legsByPlan(legs: Itinerary["legs"], legResults: Map<string, LegState>, state?: TripState | null) {
+  const m = new Map<string, Map<string, { mode: TravelMode; state?: LegState | undefined; from: [number, number]; to: [number, number]; label?: string; who?: string[]; buffer?: number }>>();
+  const bufferOf = (l: Leg) => {
+    if (!state) return undefined;
+    const id = l.toId.replace(/#\d+$/, "");
+    if (id === "end") return state.meta.legBuffers?.[l.section];
+    if (id.startsWith("dep:")) return state.meta.legBuffers?.[`${l.section}|dep`];
+    if (id.startsWith("res:")) return state.meta.legBuffers?.[`${l.section}|${id}`];
+    return state.items.find((i) => i.id === id)?.travelBuffer;
+  };
   for (const l of legs) {
     if (!m.has(l.ver)) m.set(l.ver, new Map());
-    m.get(l.ver)!.set(l.toId, { mode: l.req.mode, state: legResults.get(l.req.key), from: l.req.from, to: l.req.to, label: l.label, who: l.who });
+    m.get(l.ver)!.set(l.toId, { mode: l.req.mode, state: legResults.get(l.req.key), from: l.req.from, to: l.req.to, label: l.label, who: l.who, buffer: bufferOf(l) });
   }
   return m;
 }

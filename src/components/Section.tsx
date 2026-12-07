@@ -1,4 +1,4 @@
-import { Fragment, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -54,9 +54,10 @@ interface Props {
   /** Bookings in the day as small pills (default look) or slim cards lined up with the stops. */
   chipStyle?: "pill" | "card";
   /** Incoming leg per item id (days only). */
-  legs?: Map<string, { mode: TravelMode; state?: LegState; from: [number, number]; to: [number, number]; label?: string; who?: string[] }>;
+  legs?: Map<string, { mode: TravelMode; state?: LegState; from: [number, number]; to: [number, number]; label?: string; who?: string[]; buffer?: number }>;
   searchContext?: string;
   onLegMode?: (itemId: string, mode: TravelMode) => void;
+  onLegBuffer?: (legId: string, min: number | undefined) => void;
   onChipClick?: (r: Reservation) => void;
   selectedId: string | null;
   near?: [number, number];
@@ -213,105 +214,110 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
   };
 
   return (
-    <section
-      ref={setNodeRef}
-      id={`sec-${info.key}`}
-      className={`group/section section-lazy scroll-mt-28 border-b border-line/70 py-4 transition-colors last:border-b-0 ${isOver ? "bg-accent/5" : ""}`}
-    >
-      <SectionHeader
-        info={info}
-        open={open}
-        setOpen={setOpen}
-        subEditing={subEditing}
-        setSubEditing={setSubEditing}
-        dayTravel={dayTravel}
-        placeCount={placeCount}
-        readOnly={p.readOnly}
-        subtitle={p.subtitle}
-        onSubtitle={p.onSubtitle}
-        onRename={p.onRename}
-        onDeleteSection={p.onDeleteSection}
-        onColor={p.onColor}
-        dayStart={p.dayStart}
-        onVersion={p.onVersion}
-        onFork={p.onFork}
-        onCompare={p.onCompare}
-        onUseDraft={p.onUseDraft}
-        focused={p.focused}
-        onFocus={p.onFocus}
-      />
-      {split && p.onViewing && <WhoChips people={people} viewing={p.viewing} onViewing={p.onViewing} />}
+    <LegBufferCtx.Provider value={p.onLegBuffer}>
+      <section
+        ref={setNodeRef}
+        id={`sec-${info.key}`}
+        className={`group/section section-lazy scroll-mt-28 border-b border-line/70 py-4 transition-colors last:border-b-0 ${isOver ? "bg-accent/5" : ""}`}
+      >
+        <SectionHeader
+          info={info}
+          open={open}
+          setOpen={setOpen}
+          subEditing={subEditing}
+          setSubEditing={setSubEditing}
+          dayTravel={dayTravel}
+          placeCount={placeCount}
+          readOnly={p.readOnly}
+          subtitle={p.subtitle}
+          onSubtitle={p.onSubtitle}
+          onRename={p.onRename}
+          onDeleteSection={p.onDeleteSection}
+          onColor={p.onColor}
+          dayStart={p.dayStart}
+          onVersion={p.onVersion}
+          onFork={p.onFork}
+          onCompare={p.onCompare}
+          onUseDraft={p.onUseDraft}
+          focused={p.focused}
+          onFocus={p.onFocus}
+        />
+        {split && p.onViewing && <WhoChips people={people} viewing={p.viewing} onViewing={p.onViewing} />}
 
-      {chipsAt.get(0) &&
-        (() => {
-          const top = chipsAt.get(0)!;
-          const gap = gapAbove?.(0, top);
-          const rows = (chips: typeof top, insert?: (c: Chip) => ReactNode) => (
-            <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
-          );
-          // A day with no stops has all its bookings here: the way to tonight's hotel goes just above the check-in
-          const checkIn = info.items.length === 0 && p.legs?.has("end") ? top.filter((c) => c.r.type === "lodging" && c.verb === "Check-in") : [];
-          return (
-            <div className={card ? "mt-2 px-3" : "mt-2"}>
-              {checkIn.length ? (
-                <>
-                  {rows(top.filter((c) => !checkIn.includes(c)), gap)}
-                  {/* The gap above the first check-in goes above the way to it, like the other legs */}
-                  {gap?.(checkIn[0])}
-                  <LegChips legs={p.legs} id="end" readOnly={p.readOnly} onLegMode={p.onLegMode} />
-                  {rows(checkIn, (c) => (c === checkIn[0] ? null : gap?.(c)))}
-                </>
-              ) : (
-                rows(top, gap)
-              )}
-            </div>
-          );
-        })()}
-      {open && (
-        <div className="mt-2 space-y-0.5 px-3">
-          <SortableContext items={info.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-            {segments.map((seg, si) =>
-              seg.kind === "shared" ? (
-                <Fragment key={seg.items[0]?.id ?? `s${si}`}>{seg.items.map(stop)}</Fragment>
-              ) : (
-                <Fragment key={seg.columns[0].items[0].id}>
-                  <SplitColumns columns={seg.columns} render={stop} />
-                  {segments[si + 1]?.kind === "shared" && <p className="py-1 text-center text-[12px] text-muted">everyone together again ↓</p>}
-                </Fragment>
-              ),
-            )}
-          </SortableContext>
-          {/* After the last stop: the other bookings, then the way to tonight's hotel, then the hotel check-in */}
-          {(() => {
-            const last = info.items.length > 0 ? chipsAt.get(info.items.length) : undefined;
-            const endLeg = p.legs?.has("end") && <LegChips legs={p.legs} id="end" readOnly={p.readOnly} onLegMode={p.onLegMode} />;
-            const gap = gapAbove?.(info.items.length, last ?? []);
-            const rows = (chips: NonNullable<typeof last>, insert?: (c: Chip) => ReactNode) => (
-              <div className={card ? "pt-1" : "py-1.5"}>
-                <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
+        {chipsAt.get(0) &&
+          (() => {
+            const top = chipsAt.get(0)!;
+            const gap = gapAbove?.(0, top);
+            const rows = (chips: typeof top, insert?: (c: Chip) => ReactNode) => (
+              <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
+            );
+            // A day with no stops has all its bookings here: the way to tonight's hotel goes just above the check-in
+            const checkIn = info.items.length === 0 && p.legs?.has("end") ? top.filter((c) => c.r.type === "lodging" && c.verb === "Check-in") : [];
+            return (
+              <div className={card ? "mt-2 px-3" : "mt-2"}>
+                {checkIn.length ? (
+                  <>
+                    {rows(top.filter((c) => !checkIn.includes(c)), gap)}
+                    {/* The gap above the first check-in goes above the way to it, like the other legs */}
+                    {gap?.(checkIn[0])}
+                    <LegChips legs={p.legs} id="end" readOnly={p.readOnly} onLegMode={p.onLegMode} />
+                    {rows(checkIn, (c) => (c === checkIn[0] ? null : gap?.(c)))}
+                  </>
+                ) : (
+                  rows(top, gap)
+                )}
               </div>
             );
-            if (!last)
-              // No stops: drawn above the check-in in the top group instead (when there is one)
-              return info.items.length === 0 && chipsAt.get(0)?.some((c) => c.r.type === "lodging" && c.verb === "Check-in") ? null : endLeg;
-            const rest = last.filter((c) => c.r.type !== "lodging");
-            const hotel = last.filter((c) => c.r.type === "lodging");
-            return (
-              <>
-                {rest.length > 0 && rows(rest, gap)}
-                {/* The gap above the hotel goes above the way to it, like the other legs */}
-                {hotel.length > 0 && gap?.(hotel[0])}
-                {endLeg}
-                {hotel.length > 0 && rows(hotel, (c) => (c === hotel[0] ? null : gap?.(c)))}
-              </>
-            );
           })()}
-          {info.key !== "orphan" && !p.readOnly && <AddRow near={p.near} countryCode={p.countryCode} onAddPlace={p.onAddPlace} onAddNote={p.onAddNote} onAddChecklist={p.onAddChecklist} />}
-        </div>
-      )}
-    </section>
+        {open && (
+          <div className="mt-2 space-y-0.5 px-3">
+            <SortableContext items={info.items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+              {segments.map((seg, si) =>
+                seg.kind === "shared" ? (
+                  <Fragment key={seg.items[0]?.id ?? `s${si}`}>{seg.items.map(stop)}</Fragment>
+                ) : (
+                  <Fragment key={seg.columns[0].items[0].id}>
+                    <SplitColumns columns={seg.columns} render={stop} />
+                    {segments[si + 1]?.kind === "shared" && <p className="py-1 text-center text-[12px] text-muted">everyone together again ↓</p>}
+                  </Fragment>
+                ),
+              )}
+            </SortableContext>
+            {/* After the last stop: the other bookings, then the way to tonight's hotel, then the hotel check-in */}
+            {(() => {
+              const last = info.items.length > 0 ? chipsAt.get(info.items.length) : undefined;
+              const endLeg = p.legs?.has("end") && <LegChips legs={p.legs} id="end" readOnly={p.readOnly} onLegMode={p.onLegMode} />;
+              const gap = gapAbove?.(info.items.length, last ?? []);
+              const rows = (chips: NonNullable<typeof last>, insert?: (c: Chip) => ReactNode) => (
+                <div className={card ? "pt-1" : "py-1.5"}>
+                  <BookingRows chips={chips} card={card} date={info.date} legs={p.legs} readOnly={p.readOnly} onLegMode={p.onLegMode} onChipClick={p.onChipClick} walkOn={p.walkOn} onToggleWalk={p.onToggleWalk} numbers={labels} color={info.color} insertBefore={insert} sectionKey={info.key} receiptsOf={p.bookingReceipts} />
+                </div>
+              );
+              if (!last)
+                // No stops: drawn above the check-in in the top group instead (when there is one)
+                return info.items.length === 0 && chipsAt.get(0)?.some((c) => c.r.type === "lodging" && c.verb === "Check-in") ? null : endLeg;
+              const rest = last.filter((c) => c.r.type !== "lodging");
+              const hotel = last.filter((c) => c.r.type === "lodging");
+              return (
+                <>
+                  {rest.length > 0 && rows(rest, gap)}
+                  {/* The gap above the hotel goes above the way to it, like the other legs */}
+                  {hotel.length > 0 && gap?.(hotel[0])}
+                  {endLeg}
+                  {hotel.length > 0 && rows(hotel, (c) => (c === hotel[0] ? null : gap?.(c)))}
+                </>
+              );
+            })()}
+            {info.key !== "orphan" && !p.readOnly && <AddRow near={p.near} countryCode={p.countryCode} onAddPlace={p.onAddPlace} onAddNote={p.onAddNote} onAddChecklist={p.onAddChecklist} />}
+          </div>
+        )}
+      </section>
+    </LegBufferCtx.Provider>
   );
 }
+
+/** Sets the extra minutes on a travel leg; provided by each day / list section. */
+const LegBufferCtx = createContext<((legId: string, min: number | undefined) => void) | undefined>(undefined);
 
 const roundBtn = "grid size-10 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-accent hover:text-fg";
 
@@ -320,7 +326,7 @@ function dayTravelText(legs: Props["legs"]) {
   let secs = 0;
   let metres = 0;
   for (const l of legs?.values() ?? []) {
-    if (typeof l.state === "object" && l.state.mode !== "flight") (secs += l.state.duration ?? 0), (metres += l.state.distance);
+    if (typeof l.state === "object" && l.state.mode !== "flight") (secs += (l.state.duration ?? 0) + (l.buffer ?? 0) * 60), (metres += l.state.distance);
   }
   return secs > 0 ? `${formatDuration(secs)} · ${formatDistance(metres)}` : null;
 }
@@ -410,9 +416,10 @@ function viaKeyOf(c: { r: Reservation; copies?: Reservation[]; verb?: string }, 
 }
 
 function LegChips({ legs, id, readOnly, onLegMode }: { legs: Props["legs"]; id: string; readOnly?: boolean; onLegMode?: Props["onLegMode"] }) {
+  const onBuffer = useContext(LegBufferCtx);
   return legKeysFor(legs, id).map((k) => {
     const l = legs!.get(k)!;
-    return <LegChip key={k} mode={l.mode} state={l.state} readOnly={readOnly} onMode={(m) => onLegMode?.(k, m)} from={l.from} to={l.to} label={l.label} />;
+    return <LegChip key={k} mode={l.mode} state={l.state} readOnly={readOnly} onMode={(m) => onLegMode?.(k, m)} from={l.from} to={l.to} label={l.label} buffer={l.buffer} onBuffer={readOnly || !onBuffer ? undefined : (b) => onBuffer(k, b)} />;
   });
 }
 

@@ -72,6 +72,19 @@ export function setLegMode(doc: Y.Doc, state: TripState, sectionKey: string, leg
   else updateItem(doc, itemId, { travelMode: m === (state.meta.travelMode ?? "drive") ? undefined : m });
 }
 
+/** Extra minutes on one leg (undefined or 0 clears it); stored like setLegMode. */
+export function setLegBuffer(doc: Y.Doc, state: TripState, sectionKey: string, legId: string, min: number | undefined) {
+  const itemId = legId.replace(/#\d+$/, "");
+  const v = min && min > 0 ? min : undefined;
+  if (itemId === "end" || itemId.startsWith("dep:") || itemId.startsWith("res:")) {
+    const key = itemId === "end" ? sectionKey : itemId.startsWith("dep:") ? `${sectionKey}|dep` : `${sectionKey}|${itemId}`;
+    const next = { ...(state.meta.legBuffers ?? {}) };
+    if (v) next[key] = v;
+    else delete next[key];
+    updateMeta(doc, { legBuffers: next });
+  } else updateItem(doc, itemId, { travelBuffer: v });
+}
+
 /** Sets or clears one per-day / per-section entry in a trip meta map (colour, start time, subtitle). */
 export function setMetaEntry(doc: Y.Doc, state: TripState, field: "dayColors" | "dayStarts" | "subtitles", key: string, value: string | undefined) {
   const next = { ...(state.meta[field] ?? {}) };
