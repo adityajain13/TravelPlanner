@@ -238,6 +238,7 @@ const FIELD_LABEL: Record<string, string> = {
   costCategory: "cost",
   costPaidBy: "cost",
   costSplit: "cost",
+  costWallet: "cost",
   simplifyDebts: "settle-up",
   image: "photo",
   lat: "location",

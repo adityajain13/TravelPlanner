@@ -99,7 +99,10 @@ export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; stat
           doc={doc}
           travelers={travelers}
           linked={linked}
-          initial={{ title: linked.title, amount: linked.amount, currency: linked.currency, category: linked.category, paidBy: linked.paidBy, splitWith: linked.splitWith, date: linked.date }}
+          wallets={walletsOf(state.meta)}
+          cardRates={cardRates}
+          tripCurrency={currency}
+          initial={{ title: linked.title, amount: linked.amount, currency: linked.currency, category: linked.category, paidBy: linked.paidBy, splitWith: linked.splitWith, date: linked.date, wallet: linked.item?.costWallet ?? linked.fromReservation?.costWallet }}
           onClose={() => setLinked(null)}
         />
       )}
@@ -952,14 +955,14 @@ export function ExpenseForm({
   const per = e.amount && split.length ? e.amount / split.length : 0;
   const payer = e.paidBy ?? people[0];
   // A card pays in its own currency, and whoever owns it is the payer
-  const card = linked ? undefined : walletFor({ wallets }, e.wallet);
+  const card = walletFor({ wallets }, e.wallet);
   const cardRate = card ? cardRates?.get(card.id) : undefined;
   const pickCard = (w?: Wallet) => set(w ? { wallet: w.id, paidBy: w.owner, currency: w.currency, ...(mode === "none" ? { splitWith: [w.owner] } : {}) } : { wallet: undefined });
 
   const save = () => {
     const splitWith = everyone ? undefined : split;
     if (linked) {
-      const patch: CostSplit = { costCategory: cat, costPaidBy: e.paidBy, costSplit: splitWith };
+      const patch: CostSplit = { costCategory: cat, costPaidBy: e.paidBy, costSplit: splitWith, costWallet: e.wallet };
       if (linked.item) updateItem(doc, linked.item.id, { ...patch, cost: e.amount, costCurrency: e.currency });
       else if (linked.fromReservation) saveReservation(doc, { ...linked.fromReservation, ...patch, cost: e.amount, costCurrency: e.currency });
       return onClose();
@@ -996,7 +999,7 @@ export function ExpenseForm({
 
             <DescriptionField title={e.title} linked={!!linked} set={set} />
 
-            {!linked && wallets.length > 0 && (
+            {wallets.length > 0 && (
               <div className={`${BOX} px-4 py-3`}>
                 <p className="mb-2 text-[15px] font-bold">Paid with</p>
                 <WalletChips wallets={wallets} value={e.wallet} onPick={pickCard} />

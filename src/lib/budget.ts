@@ -62,6 +62,13 @@ export function budgetLines(state: TripState, convert: (a: number, c: string) =>
   const rates = walletRates(state, convert);
   // Top-ups are transfers onto a card, not spending: they're left out (and so stay out of settle-up).
   // Payments between people are not spending either; they're read by paymentsOf instead.
+  // A stop's or booking's cost paid with a prepaid card: valued at the card's rate, paid by its owner
+  const onCard = (ref: string | undefined, cur: string, amount: number) => {
+    const w = walletFor(state.meta, ref);
+    if (!w || w.currency !== cur) return undefined;
+    const rate = rates.get(w.id);
+    return { converted: rate != null ? amount * rate : convert(amount, cur), paidBy: travelers.includes(w.owner) ? w.owner : undefined, walletName: w.name };
+  };
   const lines: Line[] = state.expenses
     .filter((e) => e.walletKind !== "topup" && e.kind !== "payment")
     .map((e) => {
@@ -98,6 +105,7 @@ export function budgetLines(state: TripState, convert: (a: number, c: string) =>
       converted: convert(r.cost, cur),
       date: r.startDate,
       ...people(r, travelers),
+      ...cardPart(onCard(r.costWallet, cur, r.cost)),
       fromReservation: r,
     });
   }
@@ -113,6 +121,7 @@ export function budgetLines(state: TripState, convert: (a: number, c: string) =>
       converted: convert(it.cost, cur),
       date: it.section.startsWith("day:") ? it.section.slice(4) : undefined,
       ...people(it, travelers),
+      ...cardPart(onCard(it.costWallet, cur, it.cost)),
       fromItem: true,
       item: it,
     });
@@ -170,6 +179,12 @@ function itemCategory(category?: string): ExpenseCategory {
   return RULES.find(([re]) => re.test(category))?.[1] ?? "activities";
 }
 
+/** The fields a card payment overrides on a stop's or booking's line (none when it isn't on a card). */
+function cardPart(c: { converted: number | null; paidBy?: string; walletName: string } | undefined) {
+  if (!c) return {};
+  return { converted: c.converted, walletName: c.walletName, ...(c.paidBy ? { paidBy: c.paidBy } : {}) };
+}
+
 /** The budget line for one stop's cost (for opening its cost details from the itinerary). */
 export function lineForItem(it: Item, state: TripState): Line {
   const travelers = travelersOf(state);
@@ -217,7 +232,16 @@ export function walletSummary(state: TripState, convert: (a: number, c: string) 
   return walletsOf(state.meta).map((w) => {
     const mine = state.expenses.filter((e) => e.currency === w.currency && walletFor(state.meta, e.wallet)?.id === w.id);
     const topups = mine.filter((e) => e.walletKind === "topup");
-    const spends = mine.filter((e) => e.walletKind !== "topup");
+    // Stops' and bookings' costs paid with this card come off its balance too
+    const costs_: Expense[] = [
+      ...state.items
+        .filter((it) => it.cost != null && !it.section.startsWith("draft:") && (it.costCurrency ?? state.meta.currency ?? "CAD") === w.currency && walletFor(state.meta, it.costWallet)?.id === w.id)
+        .map((it) => ({ id: `item:${it.id}`, title: it.name, amount: it.cost!, currency: w.currency, date: it.section.startsWith("day:") ? it.section.slice(4) : undefined }) as Expense),
+      ...state.reservations
+        .filter((r) => r.cost != null && (r.costCurrency ?? state.meta.currency ?? "CAD") === w.currency && walletFor(state.meta, r.costWallet)?.id === w.id)
+        .map((r) => ({ id: `res:${r.id}`, title: r.title, amount: r.cost!, currency: w.currency, date: r.startDate }) as Expense),
+    ];
+    const spends = [...mine.filter((e) => e.walletKind !== "topup"), ...costs_];
     const loaded = topups.reduce((a, e) => a + e.amount, 0);
     const costs = topups.map((e) => (e.charged != null ? e.charged : convert(e.amount, w.currency)));
     const loadedCost = costs.every((c) => c != null) ? costs.reduce((a, c) => a + (c ?? 0), 0) : undefined;

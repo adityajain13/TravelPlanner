@@ -220,6 +220,8 @@ export interface CostSplit {
   costPaidBy?: string;
   /** Traveler names sharing it; missing = everyone. */
   costSplit?: string[];
+  /** Paid with this prepaid card (its id): counts at the card's rate, paid by its owner, and off its balance. */
+  costWallet?: string;
 }
 
 export interface Expense {

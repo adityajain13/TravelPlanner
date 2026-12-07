@@ -6,7 +6,7 @@ import { ReservationForm } from "../Reservations";
 import { SettingsDialog } from "../SettingsDialog";
 import { ShareDialog } from "../ShareDialog";
 import { lineForItem, travelersOf } from "../../lib/budget";
-import { edit, updateMeta, type Reservation, type TripState } from "../../lib/trips";
+import { edit, updateMeta, walletsOf, type Reservation, type TripState } from "../../lib/trips";
 import type { SettingsScope } from "../../lib/settings";
 
 /** The trip page's modals: the cost form, cover picker, reservation form, share and settings. */
@@ -55,7 +55,9 @@ export function TripDialogs({
               doc={doc}
               travelers={travelersOf(state)}
               linked={line}
-              initial={{ title: line.title, amount: line.amount, currency: line.currency, category: line.category, paidBy: line.paidBy, splitWith: line.splitWith, date: line.date }}
+              wallets={walletsOf(state.meta)}
+              tripCurrency={state.meta.currency ?? "CAD"}
+              initial={{ title: line.title, amount: line.amount, currency: line.currency, category: line.category, paidBy: line.paidBy, splitWith: line.splitWith, date: line.date, wallet: it.costWallet }}
               onClose={() => setCostFor(null)}
             />
           );
