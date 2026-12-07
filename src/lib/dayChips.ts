@@ -191,8 +191,9 @@ export function placeChips<C extends { at?: string; time?: string; r?: { id: str
   for (const c of chips) {
     const t = hhmm(c.time);
     const rid = c.r?.id;
-    if (c.at?.startsWith("~") && items.length) add(items.length, c);
-    else if (rid && !c.at?.startsWith("!") && items.some((it) => it.afterRes === rid)) add(slotFor(items, c.time, rid), c);
+    // A stop anchored to the booking puts it right before that stop (an evening check-in too: check in, then go out)
+    if (rid && !c.at?.startsWith("!") && items.some((it) => it.afterRes === rid)) add(slotFor(items, c.time, rid), c);
+    else if (c.at?.startsWith("~") && items.length) add(items.length, c);
     else if (!t || !anyTimed || c.at?.startsWith("!")) add(0, c);
     else add(slotFor(items, t), c);
   }

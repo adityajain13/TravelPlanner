@@ -434,6 +434,12 @@ export function withAutoTimes(view: Itinerary | null, state: TripState | null, a
       const sitsBefore = b.id && (between?.get(b.id) ?? s.items.find((it) => it.afterRes === b.id)?.id);
       return sitsBefore ? { ...b, beforeId: sitsBefore } : b;
     });
+    // A stop anchored after tonight's check-in starts no earlier than the check-in time
+    for (const it of s.items) {
+      const h = it.afterRes ? state.reservations.find((r) => r.id === it.afterRes && r.type === "lodging" && r.startDate === s.date) : undefined;
+      const t = h && hm(h.startTime);
+      if (t) blocks.push({ start: +t.slice(0, 2) * 60 + +t.slice(3, 5), end: +t.slice(0, 2) * 60 + +t.slice(3, 5), id: h.id, beforeId: it.id });
+    }
     const people = state.meta.travelers ?? [];
     const expanded = withRides(s.items, people);
     const t = autoTimes(expanded, legsBySection.get(ver), dayStartOf(state, s.date!, s.draftId) ?? DEFAULT_DAY_START, view.landings.get(ver), people, blocks);
@@ -495,7 +501,7 @@ export interface BookingPoint {
  * id; the place of any copy that has one). Car drop-offs need a different day from the pick-up,
  * as the chips do.
  */
-export function bookingPoints(reservations: Reservation[], date: string): BookingPoint[] {
+export function bookingPoints(reservations: Reservation[], date: string, anchored?: Set<string>): BookingPoint[] {
   type Cand = Omit<BookingPoint, "lat" | "lng"> & { kind: string; lat?: number; lng?: number };
   const cands: Cand[] = [];
   for (const r of reservations) {
@@ -510,6 +516,9 @@ export function bookingPoints(reservations: Reservation[], date: string): Bookin
         cands.push({ pid: r.id, r, at: hm(r.startTime)!, title: r.title, kind: "dep", lat: r.fromAt?.lat, lng: r.fromAt?.lng });
       if ((r.endDate || r.startDate) === date && hm(r.endTime))
         cands.push({ pid: `${r.id}:arr`, r, at: hm(r.endTime)!, title: r.title, kind: "arr", rideFrom: r.id, lat: r.toAt?.lat, lng: r.toAt?.lng });
+    } else if (r.type === "lodging" && r.startDate === date && anchored?.has(r.id)) {
+      // A check-in with a stop anchored after it (check in, pop out, come back): the way out starts at the hotel
+      cands.push({ pid: r.id, r, at: hm(r.startTime) ?? "15:00", title: r.title, kind: "", lat: r.lat, lng: r.lng });
     } else if ((r.type === "restaurant" || r.type === "other") && r.startDate === date && hm(r.startTime)) {
       cands.push({ pid: r.id, r, at: hm(r.startTime)!, end: hm(r.endTime), title: r.title, kind: "", lat: r.lat, lng: r.lng });
     }
@@ -539,12 +548,13 @@ export function viaLegs(sections: SectionInfo[], state: TripState, direct: Itine
     if (s.kind !== "day" || !s.date || s.items.some((i) => i.kind === "place" && i.who?.length)) continue;
     const ver = s.writeKey ?? s.key;
     const add = legAdder(s, out.legs, false, undefined);
-    const points = bookingPoints(state.reservations, s.date);
+    const points = bookingPoints(state.reservations, s.date, new Set(s.items.flatMap((i) => (i.afterRes ? [i.afterRes] : []))));
     // Each point's stop before and after, by where the slot falls among the day's stops
     const chains = new Map<string, { after?: Item; list: { p: BookingPoint; before?: Item }[] }>();
     const slotMap = new Map<string, string>();
     for (const p of points) {
-      const i = slotFor(s.items, p.at, p.r.id);
+      // A check-in sits where its anchored stop puts it, not by its time (as the list shows it)
+      const i = slotFor(s.items, p.r.type === "lodging" ? undefined : p.at, p.r.id);
       const before = s.items.slice(0, i).filter(isPinned).at(-1);
       const after = s.items.slice(i).find(isPinned);
       const key = after?.id ?? "";
