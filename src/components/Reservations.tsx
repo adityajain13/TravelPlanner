@@ -254,7 +254,7 @@ function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, o
           (r.startDate || r.endDate) && (
             <p className="mt-3 text-[16px]">
               {at(r.startDate, r.startTime)}
-              {r.endDate && f.end && r.endDate !== r.startDate ? ` — ${at(r.endDate, r.endTime)}` : ""}
+              {r.endDate && f.end && r.endDate !== r.startDate ? ` — ${at(r.endDate, r.endTime)}` : r.endTime && r.startTime ? ` – ${niceTime(r.endTime)}` : ""}
             </p>
           )
         )}
@@ -410,6 +410,12 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
           </div>
         )}
         {f.start && <DateTimeRow label={f.start} date={r.startDate} time={r.startTime} onDateChange={(v) => set({ startDate: v })} onTimeChange={(v) => set({ startTime: v })} />}
+        {r.type === "restaurant" && (
+          <div className="block space-y-1">
+            <span className="text-xs text-muted">Until</span>
+            <TimeField value={r.endTime} onChange={(v) => set({ endTime: v })} near={r.startTime} placeholder="Time" className={`${inputCls} !w-36`} />
+          </div>
+        )}
         {f.end && (
           <DateTimeRow label={f.end} date={r.endDate} time={r.endTime} dateMin={r.startDate} timeNear={r.startTime} onDateChange={(v) => set({ endDate: v })} onTimeChange={(v) => set({ endTime: v })} />
         )}
