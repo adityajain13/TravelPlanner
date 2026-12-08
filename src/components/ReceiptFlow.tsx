@@ -5,7 +5,7 @@ import { useParams } from "react-router-dom";
 import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
 import { saveExpense, walletFor, walletsOf, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type Reservation, type TripState, type Wallet } from "../lib/trips";
-import { travelersOf, walletRates } from "../lib/budget";
+import { CATEGORY_LABEL, travelersOf, walletRates } from "../lib/budget";
 import { formatMoney, useConverter } from "../lib/fx";
 import { WalletChips } from "./PrepaidCards";
 import { lineCosts, matchBooking, matchStop, parseReceipt, photoToJpeg, sharesByItem, uploadReceiptPhoto } from "../lib/receipt";
@@ -19,15 +19,8 @@ import { placeFromSuggestion } from "../lib/gmaps";
 import { bestIndex, clockOf, type PlanTimes } from "../lib/receiptStop";
 import { dayChips } from "../lib/dayChips";
 
-const CATS: { key: ExpenseCategory; label: string }[] = [
-  { key: "food", label: "Food" },
-  { key: "groceries", label: "Groceries" },
-  { key: "drinks", label: "Drinks" },
-  { key: "shopping", label: "Shopping" },
-  { key: "activities", label: "Activities" },
-  { key: "transit", label: "Transit" },
-  { key: "other", label: "Other" },
-];
+// Every budget category, the usual receipt ones first
+const CATS: { key: ExpenseCategory; label: string }[] = (["food", "groceries", "drinks", "shopping", "activities", "sightseeing", "transit", "gas", "lodging", "car", "flights", "other"] as const).map((key) => ({ key, label: CATEGORY_LABEL[key] }));
 
 type Step = "reading" | "details" | "paid" | "split" | "items";
 

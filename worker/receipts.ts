@@ -26,7 +26,7 @@ const TOOL = {
       date: { type: "string", description: "YYYY-MM-DD if printed." },
       time: { type: "string", description: "HH:MM 24h if printed." },
       currency: { type: "string", description: "ISO 4217 code (¥ in Japan = JPY, $ in Canada = CAD)." },
-      category: { type: "string", enum: ["food", "drinks", "groceries", "shopping", "transit", "activities", "sightseeing", "gas", "other"], description: "Restaurants/cafés = food; convenience store or supermarket food = groceries; bars = drinks." },
+      category: { type: "string", enum: ["food", "drinks", "groceries", "shopping", "transit", "activities", "sightseeing", "gas", "lodging", "car", "flights", "other"], description: "Restaurants/cafés = food; convenience store or supermarket food = groceries; bars = drinks." },
       items: {
         type: "array",
         description: "Every purchased line, in order (a cover / table charge per person counts as a line). Discounts as their own line with a negative price. Don't include subtotal/tax/tip/total/payment lines, and never list a surcharge or service charge here if it goes in tip.",
