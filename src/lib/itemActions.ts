@@ -75,7 +75,7 @@ export function setLegMode(doc: Y.Doc, state: TripState, sectionKey: string, leg
 /** Extra minutes on one leg (undefined or 0 clears it); stored like setLegMode. */
 export function setLegBuffer(doc: Y.Doc, state: TripState, sectionKey: string, legId: string, min: number | undefined) {
   const itemId = legId.replace(/#\d+$/, "");
-  const v = min && min > 0 ? min : undefined;
+  const v = min ? min : undefined; // negative = quicker than the route says
   if (itemId === "end" || itemId.startsWith("dep:") || itemId.startsWith("res:")) {
     const key = itemId === "end" ? sectionKey : itemId.startsWith("dep:") ? `${sectionKey}|dep` : `${sectionKey}|${itemId}`;
     const next = { ...(state.meta.legBuffers ?? {}) };

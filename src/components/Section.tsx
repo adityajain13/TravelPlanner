@@ -326,7 +326,7 @@ function dayTravelText(legs: Props["legs"]) {
   let secs = 0;
   let metres = 0;
   for (const l of legs?.values() ?? []) {
-    if (typeof l.state === "object" && l.state.mode !== "flight") (secs += (l.state.duration ?? 0) + (l.buffer ?? 0) * 60), (metres += l.state.distance);
+    if (typeof l.state === "object" && l.state.mode !== "flight") (secs += Math.max(0, (l.state.duration ?? 0) + (l.buffer ?? 0) * 60)), (metres += l.state.distance);
   }
   return secs > 0 ? `${formatDuration(secs)} · ${formatDistance(metres)}` : null;
 }

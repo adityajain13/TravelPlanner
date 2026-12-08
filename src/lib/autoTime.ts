@@ -50,7 +50,7 @@ export function autoTimes(
       if (person !== "*" && l.who && !l.who.includes(person)) continue;
       const st = l.state;
       const route = typeof st === "object" && st.mode !== "flight" && st.duration ? st.duration / 60 : 0;
-      return route + (l.buffer ?? 0);
+      return Math.max(0, route + (l.buffer ?? 0));
     }
     return 0;
   };

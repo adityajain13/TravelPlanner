@@ -13,6 +13,9 @@ export const MODE_ICON: Record<TravelMode | "flight", React.ReactNode> = {
 export const MODE_LABEL: Record<TravelMode, string> = { drive: "Drive", walk: "Walk", bike: "Bike", transit: "Transit" };
 
 /** The travel row between two stops: "🚗 21 min · 8.7 km". Tap to change how you get there. */
+/** "+30" / "−10" (a real minus sign). */
+const bufferText = (b: number) => (b > 0 ? `+${b}` : `\u2212${-b}`);
+
 export function LegChip({ mode, state, readOnly, onMode, from, to, label, buffer, onBuffer }: { mode: TravelMode; state?: LegState; readOnly?: boolean; onMode: (m: TravelMode) => void; from?: [number, number]; to?: [number, number]; /** "From Hotel X" / "To Hotel X" */ label?: string; /** Extra minutes added to the way here (traffic, parking…) */ buffer?: number; onBuffer?: (min: number | undefined) => void }) {
   const [open, setOpen] = useState(false);
   const res = typeof state === "object" ? state : null;
@@ -23,7 +26,7 @@ export function LegChip({ mode, state, readOnly, onMode, from, to, label, buffer
   else if (state === "failed") text = !navigator.onLine ? "Route unavailable offline" : mode === "transit" ? "No transit data here" : "No route found";
   else if (res!.mode === "flight") text = `${formatDistance(res!.distance)} · too far to route`;
   else
-    text = [(res!.estimated ? "≈ " : "") + formatDuration((res!.duration ?? 0) + (buffer ?? 0) * 60) + (res!.rough ? " (rough estimate)" : ""), formatDistance(res!.distance), res!.mode === "transit" && res!.transfers ? `${res!.transfers} transfer${res!.transfers > 1 ? "s" : ""}` : ""]
+    text = [(res!.estimated ? "≈ " : "") + formatDuration(Math.max(0, (res!.duration ?? 0) + (buffer ?? 0) * 60)) + (res!.rough ? " (rough estimate)" : ""), formatDistance(res!.distance), res!.mode === "transit" && res!.transfers ? `${res!.transfers} transfer${res!.transfers > 1 ? "s" : ""}` : ""]
       .filter(Boolean)
       .join(" · ");
 
@@ -48,8 +51,8 @@ export function LegChip({ mode, state, readOnly, onMode, from, to, label, buffer
         )}
         <span className="shrink-0 [&>svg]:size-3.5">{state === "loading" ? <Loader2 className="animate-spin" /> : MODE_ICON[shownMode]}</span>
         <span className="min-w-0 truncate" title={(res?.source === "navitime" ? "Train times: NAVITIME (average times)\n" : res?.mode === "transit" && !res.rough ? "Train times: Transitous\n" : "") + (steps?.length ? `${text}\n${steps.map((st) => (st.mode === "WALK" ? `walk ${st.minutes}m` : `${st.name ?? st.mode.toLowerCase()} ${st.minutes}m`)).join(" → ")}` : text)}>{text.replace(" (rough estimate)", " (rough)")}</span>
-        {(buffer ?? 0) > 0 && (
-          <span className="shrink-0 rounded-full bg-accent/15 px-1.5 text-[12px] font-semibold text-accent" title={`Includes a ${buffer} min buffer`}>+{buffer! >= 60 && buffer! % 60 === 0 ? `${buffer! / 60}h` : `${buffer}m`}</span>
+        {!!buffer && (
+          <span className="shrink-0 rounded-full bg-accent/15 px-1.5 text-[12px] font-semibold text-accent" title={buffer > 0 ? `Includes a ${buffer} min buffer` : `${-buffer} min quicker than the route says`}>{buffer === 60 ? "+1h" : `${bufferText(buffer)}m`}</span>
         )}
       </button>
       {from && to && shownMode !== "flight" && (
@@ -73,11 +76,11 @@ export function LegChip({ mode, state, readOnly, onMode, from, to, label, buffer
             ))}
           </div>
           {onBuffer && (
-            <div className="flex items-center gap-1 border-t border-line pt-1">
+            <div className="flex max-w-[min(20rem,calc(100vw-3rem))] flex-wrap items-center gap-1 border-t border-line pt-1">
               <span className="px-1.5 text-[12px] font-semibold text-muted">Buffer</span>
-              {[0, 10, 15, 30, 45, 60].map((b) => (
+              {[-15, -10, -5, 0, 10, 15, 30, 45, 60].map((b) => (
                 <button key={b} onClick={() => (onBuffer(b || undefined), setOpen(false))} className={`rounded-full px-2.5 py-1 ${(buffer ?? 0) === b ? "bg-accent text-on-accent" : "hover:bg-surface-2 hover:text-fg"}`}>
-                  {b === 0 ? "None" : b === 60 ? "+1h" : `+${b}`}
+                  {b === 0 ? "None" : b === 60 ? "+1h" : bufferText(b)}
                 </button>
               ))}
             </div>
