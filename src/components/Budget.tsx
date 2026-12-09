@@ -8,45 +8,14 @@ import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
 import { Modal } from "./Modal";
 import type * as Y from "yjs";
-import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronDown, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
+import { ArrowRight, Camera, ChevronDown, Image as ImageIcon, Loader2, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { CAT_COLOR, CAT_ICON, CategoryPicker, PeopleChips } from "./Pickers";
 import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, walletFor, walletsOf, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
-import { budgetLines, CATEGORIES, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
+import { budgetLines, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
 import { PrepaidCards, WalletChips } from "./PrepaidCards";
 import { daysBetween, formatShort, todayISO } from "../lib/dates";
-
-export const CAT_COLOR: Record<ExpenseCategory, string> = {
-  flights: "#6aa8ff",
-  lodging: "#c58cff",
-  car: "#46c7c7",
-  transit: "#3fb5e0",
-  transport: "#3fb5e0",
-  food: "#f2a65a",
-  drinks: "#e07a9f",
-  sightseeing: "#5fd68b",
-  activities: "#9ad65f",
-  shopping: "#f06b8b",
-  gas: "#d6c25f",
-  groceries: "#7fc8a9",
-  other: "#9aa59f",
-};
-
-export const CAT_ICON: Record<ExpenseCategory, React.ReactNode> = {
-  flights: <Plane />,
-  lodging: <BedDouble />,
-  car: <Car />,
-  transit: <TrainFront />,
-  transport: <TrainFront />,
-  food: <Utensils />,
-  drinks: <Wine />,
-  sightseeing: <Landmark />,
-  activities: <Ticket />,
-  shopping: <ShoppingBag />,
-  gas: <Fuel />,
-  groceries: <ShoppingCart />,
-  other: <Receipt />,
-};
 
 export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; state: TripState; readOnly: boolean; tripId?: string }) {
   const currency = state.meta.currency ?? "CAD";
@@ -425,20 +394,7 @@ function PaymentForm({
   const chips = (label: string, value: string | undefined, other: string | undefined, set: (v: string) => void) => (
     <div className="flex items-start gap-2">
       <span className="w-12 shrink-0 pt-1 text-muted">{label}</span>
-      <div className="flex flex-wrap gap-1.5">
-        {(travelers ?? []).map((t) => (
-          <button
-            type="button"
-            key={t}
-            aria-pressed={value === t}
-            disabled={t === other}
-            onClick={() => set(t)}
-            className={`rounded-full px-3 py-1 text-xs font-semibold disabled:opacity-40 ${value === t ? "bg-accent text-on-accent" : "bg-surface text-fg ring-1 ring-line"}`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+      <PeopleChips people={travelers ?? []} isOn={(t) => t === value} onPick={(t) => t && set(t)} disabled={(t) => t === other} size="sm" />
     </div>
   );
 
@@ -946,7 +902,6 @@ export function ExpenseForm({
 }) {
   // An expense saved before card ids existed names its card: point it at the card's id so the chip shows as picked
   const [e, setE] = useState<Partial<Expense>>({ splitWith: travelers, ...initial, wallet: walletFor({ wallets }, initial.wallet)?.id });
-  const [view, setView] = useState<"form" | "category">("form");
   const [people, setPeople] = useState(travelers);
   const set = (p: Partial<Expense>) => setE((x) => ({ ...x, ...p }));
   const split = (e.splitWith?.length ? e.splitWith : people).filter((t) => people.includes(t));
@@ -977,21 +932,12 @@ export function ExpenseForm({
 
   return (
     <Modal onClose={onClose} size="md">
-        {view === "category" ? (
-          <CategoryStep cat={cat} onPick={(c) => (set({ category: c }), setView("form"))} onBack={() => setView("form")} />
-        ) : (
           <form onSubmit={(ev) => (ev.preventDefault(), save())} className="space-y-3">
             <h2 className="pr-10 text-center font-display text-[24px]">{linked ? "Cost details" : initial.id ? "Edit expense" : "Add expense"}</h2>
 
             <AmountRow currency={e.currency ?? "CAD"} amount={e.amount} autoFocus={!linked && !initial.id} set={set} />
 
-            <button type="button" onClick={() => setView("category")} className={`${BOX} flex w-full items-center gap-3 px-4 py-3 text-left text-[15px] hover:border-accent/50`}>
-              <span className="[&>svg]:size-5" style={{ color: CAT_COLOR[cat] }}>
-                {CAT_ICON[cat]}
-              </span>
-              <span className="flex-1">{CATEGORY_LABEL[cat]}</span>
-              <ChevronRight className="size-4 text-muted" />
-            </button>
+            <div className="space-y-1.5"><span className="text-[12px] font-bold text-muted">Category</span><CategoryPicker value={cat} onPick={(c) => set({ category: c })} size="sm" /></div>
 
             <DescriptionField title={e.title} linked={!!linked} set={set} />
 
@@ -1040,36 +986,7 @@ export function ExpenseForm({
               <button disabled={!linked && (!e.title?.trim() || !e.amount)} className="rounded-full bg-accent px-8 py-2.5 text-[15px] font-bold text-on-accent">Save</button>
             </div>
           </form>
-        )}
     </Modal>
-  );
-}
-
-/** The category grid, shown in place of the form. */
-function CategoryStep({ cat, onPick, onBack }: { cat: ExpenseCategory; onPick: (c: ExpenseCategory) => void; onBack: () => void }) {
-  return (
-    <>
-      <div className="mb-5 flex items-center gap-3 pr-10">
-        <button onClick={onBack} className="grid size-8 place-items-center rounded-full text-muted hover:bg-surface-2 hover:text-fg" aria-label="Back">
-          <ArrowLeft className="size-4" />
-        </button>
-        <h2 className="font-display text-[24px]">Select category</h2>
-      </div>
-      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-4">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c}
-            onClick={() => onPick(c)}
-            className={`flex flex-col items-center gap-2 rounded-2xl border px-2 py-3.5 text-[13px] font-semibold transition-colors [&>svg]:size-5 ${
-              c === cat ? "border-accent bg-accent/10 text-fg" : "border-line bg-bg text-muted hover:border-line hover:text-fg"
-            }`}
-          >
-            <span style={{ color: CAT_COLOR[c] }}>{CAT_ICON[c]}</span>
-            {CATEGORY_LABEL[c]}
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
 
@@ -1122,17 +1039,9 @@ function PaidByRow({ payer, people, onPick, card }: { payer: string; people: str
       </div>
     );
   return (
-    <div className={`${BOX} flex items-center justify-between gap-3 px-4 py-3`}>
+    <div className={`${BOX} flex flex-wrap items-center justify-between gap-2 px-4 py-3`}>
       <span className="text-[15px] font-bold">Paid by</span>
-      <Menu
-        label={
-          <>
-            <Avatar name={payer} /> {payer}
-          </>
-        }
-        options={people.map((t) => ({ key: t, label: t, icon: <Avatar name={t} />, on: payer === t }))}
-        onPick={onPick}
-      />
+      <PeopleChips people={people} isOn={(t) => t === payer} onPick={(t) => t && onPick(t)} size="sm" className="justify-end" />
     </div>
   );
 }

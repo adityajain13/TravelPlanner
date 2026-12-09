@@ -43,7 +43,7 @@ const SIZE = { sm: "px-2.5 py-1 text-[12.5px]", md: "px-3 py-1.5 text-[13px]", l
 
 /** The one chip look: filled accent when on, muted otherwise. */
 export const pill = (on: boolean, size: keyof typeof SIZE = "md") =>
-  `inline-flex items-center gap-1.5 rounded-full font-semibold transition-colors disabled:opacity-40 ${SIZE[size]} ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`;
+  `inline-flex items-center gap-1.5 rounded-full font-semibold transition-colors disabled:opacity-40 ${SIZE[size]} ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted ring-1 ring-inset ring-line hover:text-fg"}`;
 
 export interface ChipOption<K> {
   key: K;

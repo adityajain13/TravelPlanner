@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
-import { ExternalLink, Plus, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ExternalLink, Navigation, Plus, X } from "lucide-react";
 import { SectionPicker, type SectionTarget } from "../SectionPicker";
+import { GoogleDetails } from "../GoogleDetails";
+import { NavLink } from "../NavLink";
+import type { Item } from "../../lib/trips";
 import { reversePlaces, type GeoHit } from "../../lib/geocode";
-import { getDetails, GOOGLE_KEY, nearbyPlaces, photoUrl, PRICE_LABEL, type GoogleDetails, type NearbyPlace } from "../../lib/google";
+import { getDetails, GOOGLE_KEY, nearbyPlaces, photoUrl, PRICE_LABEL, type GoogleDetails as Details, type NearbyPlace } from "../../lib/google";
 import { googleMapsLink, type PlaceResult } from "../../lib/photon";
 
 /** Metres across 28 screen pixels at this spot and zoom, kept between 20 m and 400 m. */
@@ -30,7 +33,7 @@ export function MapPlaceCard({ at, zoom, targets, writeOf, onAdd, onClose, readO
   // Search results for the spot: Google's places there (nearest first) and Photon's nearest hit
   const [loaded, setLoaded] = useState<{ nearby: NearbyPlace[]; photon: GeoHit | null } | null>(null);
   const [choice, setChoice] = useState<string | null>(null);
-  const [details, setDetails] = useState<GoogleDetails | null>(null);
+  const [details, setDetails] = useState<Details | null>(null);
 
   // A new spot starts over (zoom is read once, when the spot is held)
   useEffect(() => {
@@ -90,6 +93,24 @@ export function MapPlaceCard({ at, zoom, targets, writeOf, onAdd, onClose, readO
   const address = current ? (details?.address ?? current.address) : (photon?.address ?? coords);
   const priceLabel = details?.priceLevel ? PRICE_LABEL[details.priceLevel] : undefined;
 
+  // The place on show as a trip pin would carry it, so the Google card shows the same info
+  const pseudo = useMemo(
+    () =>
+      current
+        ? ({
+            id: `map:${current.id}`,
+            kind: "place",
+            name: current.name,
+            lat: current.lat,
+            lng: current.lng,
+            googlePlaceId: current.id,
+            google: details ? { ...details, fetchedAt: Date.now() } : undefined,
+          } as Item)
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [current?.id, details],
+  );
+
   return (
     <div
       role="dialog"
@@ -113,6 +134,7 @@ export function MapPlaceCard({ at, zoom, targets, writeOf, onAdd, onClose, readO
         </div>
       ) : (
         <>
+          <div className="max-h-[min(60vh,480px)] overflow-y-auto rounded-t-2xl">
           {photo && (
             <div className="relative">
               <img
@@ -157,9 +179,11 @@ export function MapPlaceCard({ at, zoom, targets, writeOf, onAdd, onClose, readO
                 ))}
               </div>
             )}
+            {current && pseudo && <GoogleDetails key={current.id} item={pseudo} onLink={() => undefined} />}
           </div>
 
-          <div className="flex items-center gap-2 px-4 pb-4">
+          </div>
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
             {!readOnly && place && (
               <SectionPicker
                 targets={targets}
@@ -179,6 +203,11 @@ export function MapPlaceCard({ at, zoom, targets, writeOf, onAdd, onClose, readO
             >
               <ExternalLink className="size-3.5" /> Google Maps
             </a>
+            {place && (
+              <NavLink to={[place.lat, place.lng]} placeId={current?.id} className="flex items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[13px] font-semibold text-fg hover:bg-surface-2">
+                <Navigation className="size-3.5" /> Directions
+              </NavLink>
+            )}
           </div>
         </>
       )}

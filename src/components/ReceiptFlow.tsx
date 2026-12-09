@@ -5,7 +5,7 @@ import { useParams } from "react-router-dom";
 import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
 import { saveExpense, walletFor, walletsOf, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type Reservation, type TripState, type Wallet } from "../lib/trips";
-import { CATEGORY_LABEL, travelersOf, walletRates } from "../lib/budget";
+import { travelersOf, walletRates } from "../lib/budget";
 import { formatMoney, useConverter } from "../lib/fx";
 import { WalletChips } from "./PrepaidCards";
 import { lineCosts, matchBooking, matchStop, parseReceipt, photoToJpeg, sharesByItem, uploadReceiptPhoto } from "../lib/receipt";
@@ -18,9 +18,7 @@ import { autocomplete, GOOGLE_KEY } from "../lib/google";
 import { placeFromSuggestion } from "../lib/gmaps";
 import { bestIndex, clockOf, type PlanTimes } from "../lib/receiptStop";
 import { dayChips } from "../lib/dayChips";
-
-// Every budget category, the usual receipt ones first
-const CATS: { key: ExpenseCategory; label: string }[] = (["food", "groceries", "drinks", "shopping", "activities", "sightseeing", "transit", "gas", "lodging", "car", "flights", "other"] as const).map((key) => ({ key, label: CATEGORY_LABEL[key] }));
+import { CategoryPicker, PeopleChips } from "./Pickers";
 
 type Step = "reading" | "details" | "paid" | "split" | "items";
 
@@ -425,7 +423,7 @@ function DetailsStep({ wallets, wallet, pickCard, cardRate, rateCur, r, setR, se
       <StopRow itemId={itemId} setItemId={setItemId} linked={linked} resId={resId} setResId={setResId} linkedRes={linkedRes} bookings={bookings} stop={stop} expense={expense} stops={stops} sameDay={sameDay} date={date} />
       {planRow}
 
-      <CategoryChips cat={cat} setCat={setCat} />
+      <CategoryPicker value={cat} onPick={setCat} size="sm" />
 
       <LineItems r={r} setR={setR} setItem={setItem} rate={rate} cardCur={cardCur} rateCur={rateCur} />
 
@@ -558,18 +556,6 @@ function StopRow({
   );
 }
 
-/** The category chips: one is always selected. */
-function CategoryChips({ cat, setCat }: { cat: ExpenseCategory; setCat: Setter<ExpenseCategory> }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {CATS.map((c) => (
-        <button key={c.key} onClick={() => setCat(c.key)} className={chip(cat === c.key).replace("py-2", "py-1.5").replace("text-[14px]", "text-[13px]")}>
-          {c.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** The line-items box: edit a line's name and price, mark it taxable, remove it, or add one. */
 function LineItems({ r, setR, setItem, rate, cardCur, rateCur }: { r: Receipt; setR: Setter<Receipt>; setItem: SetItem; rate: number | undefined; cardCur: string; rateCur?: string }) {
@@ -662,13 +648,7 @@ function TotalsBlock({ r, setR, total, setTotal, cur, cardCur, charged, setCharg
 /** Step 2: who paid. */
 function PaidStep({ people, paidBy, setPaidBy, setStep }: { people: string[]; paidBy: string; setPaidBy: Setter<string>; setStep: Setter<Step> }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      {people.map((t) => (
-        <button key={t} onClick={() => (setPaidBy(t), setStep(people.length > 1 ? "split" : "split"))} className={chip(paidBy === t)}>
-          {t}
-        </button>
-      ))}
-    </div>
+    <PeopleChips people={people} isOn={(t) => t === paidBy} onPick={(t) => t && (setPaidBy(t), setStep("split"))} size="lg" />
   );
 }
 
@@ -693,14 +673,7 @@ function SplitStep({ people, paidBy, split, setSplit, evenWith, setEvenWith, tot
       ))}
       {split === "even" && (
         <div className="flex flex-wrap gap-2 pt-1">
-          {people.map((t) => {
-            const on = evenWith.includes(t);
-            return (
-              <button key={t} onClick={() => setEvenWith(on ? evenWith.filter((x) => x !== t) : [...evenWith, t])} className={chip(on)}>
-                {t}
-              </button>
-            );
-          })}
+          <PeopleChips people={people} isOn={(t) => !!t && evenWith.includes(t)} onPick={(t) => t && setEvenWith(evenWith.includes(t) ? evenWith.filter((x) => x !== t) : [...evenWith, t])} size="lg" />
           {total != null && evenWith.length > 0 && <p className="w-full text-[13px] text-muted">{money(total / evenWith.length)} each</p>}
         </div>
       )}

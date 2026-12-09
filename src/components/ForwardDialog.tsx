@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, Copy, Loader2, Mail, Plus, RotateCcw, Trash2, UserPlus, X } from "lucide-react";
 import { deleteInbox, fetchDeletedMail, fetchInboxHistory, fetchSenders, reimportMail, saveSenders, type DeletedMail, type InboxItem } from "../lib/inbox";
 import { BOOKING_ICON } from "./InboxPanel";
+import { BookingDetails } from "./inbox/BookingDetails";
 import { askConfirm } from "./ConfirmDialog";
 import { Modal } from "./Modal";
 
@@ -299,16 +300,27 @@ function EmailGroupCard({ g, deleting, onDelete }: { g: EmailGroup; deleting: bo
 
 /** One booking from a forwarded email, with its review status. */
 function BookingRow({ it }: { it: InboxItem }) {
+  const [open, setOpen] = useState(false);
   const st = STATUS[it.status ?? "pending"];
   return (
-    <li className="flex items-center gap-2.5 text-[14px]">
-      <span className="text-muted [&>svg]:size-4">{BOOKING_ICON[it.booking.type] ?? BOOKING_ICON.other}</span>
-      <span className="min-w-0 flex-1 truncate">
-        {it.booking.title}
-        {it.booking.traveler && <span className="text-muted"> · {it.booking.traveler}</span>}
-        {it.booking.forwarded_by && <span className="text-muted"> · from {it.booking.forwarded_by}</span>}
-      </span>
-      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.label}</span>
+    <li className="text-[14px]">
+      <div className="flex items-center gap-2.5">
+        <span className="text-muted [&>svg]:size-4">{BOOKING_ICON[it.booking.type] ?? BOOKING_ICON.other}</span>
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
+          <span className="min-w-0 truncate">
+            {it.booking.title}
+            {it.booking.traveler && <span className="text-muted"> · {it.booking.traveler}</span>}
+            {it.booking.forwarded_by && <span className="text-muted"> · from {it.booking.forwarded_by}</span>}
+          </span>
+          <ChevronDown className={`size-4 shrink-0 text-muted transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${st.cls}`}>{st.label}</span>
+      </div>
+      {open && (
+        <div className="mt-2 pl-[26px]">
+          <BookingDetails b={it.booking} subject={it.subject ?? ""} />
+        </div>
+      )}
     </li>
   );
 }

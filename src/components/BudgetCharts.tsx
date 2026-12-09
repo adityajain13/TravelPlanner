@@ -6,7 +6,7 @@ import { CATEGORIES, CATEGORY_LABEL, shareOf, travelersOf } from "../lib/budget"
 import { formatMoney } from "../lib/fx";
 import { parseISODate } from "../lib/dates";
 import { dayColor } from "../lib/colors";
-import { CAT_COLOR } from "./Budget";
+import { CAT_COLOR } from "./Pickers";
 import type { ExpenseCategory, TripState } from "../lib/trips";
 
 type Row = { key: string; label: string; sub?: string; color?: string; paid?: number; amount: number; count: number; parts: Map<ExpenseCategory, number> };
