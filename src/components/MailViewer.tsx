@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Loader2, Mail, X } from "lucide-react";
+import { Loader2, Mail } from "lucide-react";
 import { api, ApiError } from "../lib/api";
+import { Modal } from "./Modal";
 
 interface MailData {
   subject: string | null;
@@ -37,16 +37,9 @@ export function MailViewer({ inboxId, onClose }: { inboxId: string; onClose: () 
     };
   }, [inboxId]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-label="Email" onClick={(e) => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-2xl flex-col rounded-3xl border border-line bg-surface p-6 shadow-2xl max-sm:p-5">
-        <div className="mb-4 flex items-start gap-3">
+  return (
+    <Modal label="Email" size="xl" scroll={false} onClose={onClose}>
+        <div className="mb-4 flex items-start gap-3 pr-10">
           <span className="mt-1 grid size-8 shrink-0 place-items-center text-accent">
             <Mail className="size-5" />
           </span>
@@ -59,9 +52,6 @@ export function MailViewer({ inboxId, onClose }: { inboxId: string; onClose: () 
               </p>
             )}
           </div>
-          <button onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-full border border-line text-muted hover:text-fg" aria-label="Close">
-            <X className="size-4" />
-          </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -76,8 +66,6 @@ export function MailViewer({ inboxId, onClose }: { inboxId: string; onClose: () 
             <p className="mt-4 text-[13px] text-muted">Attachments: {mail.attachments.map((a) => `${a.filename} (${kb(a.size)})`).join(", ")}</p>
           )}
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

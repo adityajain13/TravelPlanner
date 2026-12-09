@@ -6,10 +6,11 @@ import { Fragment, useState } from "react";
 import { CurrencySelect } from "./CurrencySelect";
 import { UpdatedPill } from "./ChangedBooking";
 import { DateField } from "./DatePicker";
+import { Modal } from "./Modal";
 import { TimeField } from "./TimeField";
 import { AddressSearch } from "./AddressSearch";
 import type * as Y from "yjs";
-import { BedDouble, Car, ChevronDown, Inbox, Loader2, Mail, PenLine, Pencil, Plane, Plus, Ticket, TrainFront, Trash2, Utensils, X } from "lucide-react";
+import { BedDouble, Car, ChevronDown, Inbox, Loader2, Mail, PenLine, Pencil, Plane, Plus, Ticket, TrainFront, Trash2, Utensils } from "lucide-react";
 import { PlaceSearch } from "./PlaceSearch";
 import { ForwardDialog } from "./ForwardDialog";
 import { MailViewer } from "./MailViewer";
@@ -378,17 +379,7 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-display text-2xl">
-            <span className="text-muted">{RES_ICON[type]}</span>
-            {initial.id ? "Edit" : "Add"} {RES_SINGULAR[type].toLowerCase()}
-          </h2>
-          <button type="button" onClick={onClose} className="text-muted hover:text-fg" aria-label="Close">
-            <X className="size-5" />
-          </button>
-        </div>
+    <Modal onSubmit={submit} className="space-y-3" icon={RES_ICON[type]} title={`${initial.id ? "Edit" : "Add"} ${RES_SINGULAR[type].toLowerCase()}`} onClose={onClose}>
         {f.title && <TextRow label={f.title} value={r.title} required onChange={(v) => set({ title: v })} />}
         <div className="block space-y-1">
           <span className="text-xs text-muted">For (pick everyone on it; each gets their own seat, notes and cost)</span>
@@ -425,8 +416,7 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
         <button disabled={busy || !r.title?.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-60">
           {busy && <Loader2 className="size-4 animate-spin" />} Save
         </button>
-      </form>
-    </div>
+    </Modal>
   );
 }
 

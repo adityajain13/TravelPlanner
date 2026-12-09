@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Crosshair, EyeOff, Moon, MoonStar, PanelBottom, PanelLeft, PanelLeftDashed, Plane, RectangleHorizontal, Pill, Clock, Hourglass, Sun, X, Sparkles, Loader2, Check, Luggage, CalendarPlus } from "lucide-react";
+import { useState } from "react";
+import { Crosshair, EyeOff, Moon, MoonStar, PanelBottom, PanelLeft, PanelLeftDashed, Plane, RectangleHorizontal, Pill, Clock, Hourglass, Sun, Sparkles, Loader2, Check, Luggage, CalendarPlus } from "lucide-react";
 import { useIsPhone, useTravelMode } from "../lib/travelMode";
 import type * as Y from "yjs";
 import { readTrip } from "../lib/trips";
@@ -10,6 +9,7 @@ import { useTheme, type Theme } from "../lib/theme";
 import { useSettings, type Settings, type SettingsScope } from "../lib/settings";
 import { useMe, useTripLayout, type TripLayout } from "../lib/protoTripLayout";
 import { isApple, useNavApp, type NavApp } from "../lib/navApp";
+import { Modal } from "./Modal";
 
 /** App settings (this device). Grouped into sections; each option is a selectable segmented control. */
 export function SettingsDialog({
@@ -32,22 +32,8 @@ export function SettingsDialog({
   const [layout, setLayout] = useTripLayout();
   const [nav, setNav] = useNavApp();
   const phone = useIsPhone();
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-label="Settings" onClick={(e) => e.stopPropagation()} className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-line bg-surface p-6 shadow-2xl max-sm:p-5">
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="font-display text-2xl">Settings</h2>
-          <button onClick={onClose} className="grid size-9 place-items-center rounded-full border border-line text-muted hover:text-fg" aria-label="Close">
-            <X className="size-4" />
-          </button>
-        </div>
-
+  return (
+    <Modal onClose={onClose} title="Settings" size="md">
         <Section title="Display" first>
           <AppearanceRow theme={theme} onPick={setTheme} />
           <NavAppRow value={nav} onPick={setNav} />
@@ -75,9 +61,7 @@ export function SettingsDialog({
         <p className="mt-6 text-[12px] text-muted">
           {where === "trip" ? "Saved to your account for this trip; appearance and layout are saved on this device." : "Settings are saved on this device."}
         </p>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 

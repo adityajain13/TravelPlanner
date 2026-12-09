@@ -1,10 +1,10 @@
 import { dtf } from "../lib/intl";
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { ArrowLeft, Check, ChevronDown, Copy, Loader2, Mail, Plus, RotateCcw, Trash2, UserPlus, X } from "lucide-react";
 import { deleteInbox, fetchDeletedMail, fetchInboxHistory, fetchSenders, reimportMail, saveSenders, type DeletedMail, type InboxItem } from "../lib/inbox";
 import { BOOKING_ICON } from "./InboxPanel";
 import { askConfirm } from "./ConfirmDialog";
+import { Modal } from "./Modal";
 
 export const INBOX_ADDRESS = "trips@adityajain.ca";
 /** This trip's own address: mail to trips+<id>@ goes straight to the trip (needs Email Routing subaddressing). */
@@ -92,12 +92,6 @@ export function ForwardDialog({
     }
   };
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(tripAddress(tripId));
@@ -141,19 +135,12 @@ export function ForwardDialog({
   );
 }
 
-/** Backdrop and the card; a click outside the card closes the sheet. */
+/** The shared dialog shell; a click outside the card closes the sheet. */
 function DialogShell({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="relative flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl border border-line bg-surface p-7 shadow-2xl max-sm:p-5">
-        <button onClick={onClose} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full border border-line text-muted hover:text-fg" aria-label="Close">
-          <X className="size-4" />
-        </button>
-
-        {children}
-      </div>
-    </div>,
-    document.body,
+  return (
+    <Modal size="lg" scroll={false} onClose={onClose}>
+      {children}
+    </Modal>
   );
 }
 

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
-import { Check, Mail, Trash2, X } from "lucide-react";
+import { Check, Mail, Trash2 } from "lucide-react";
 import type { TripIndexRow } from "../lib/db";
 import { patchInbox, type InboxItem } from "../lib/inbox";
 import { formatShort } from "../lib/dates";
 import { formatMoney } from "../lib/fx";
 import { BOOKING_ICON } from "./InboxPanel";
+import { Modal } from "./Modal";
 
 /** Home: "N unmatched emails" button, opening a sheet to send each to a trip or delete it. */
 export function UnmatchedInbox({ items, trips, onChange, initiallyOpen = false }: { items: InboxItem[]; trips: TripIndexRow[]; onChange: () => void; initiallyOpen?: boolean }) {
@@ -33,12 +33,6 @@ function UnmatchedSheet({ items, trips, onChange, onClose }: { items: InboxItem[
   useEffect(() => {
     if (!items.length) onClose();
   }, [items.length, onClose]);
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-
   const act = async (id: string, body: Parameters<typeof patchInbox>[1]) => {
     setBusy(id);
     try {
@@ -54,13 +48,8 @@ function UnmatchedSheet({ items, trips, onChange, onClose }: { items: InboxItem[
   const near = (date?: string) =>
     date ? mine.filter((t) => t.startDate && t.endDate && Math.abs(new Date(date).getTime() - new Date(t.startDate).getTime()) < 45 * 86400000).slice(0, 2) : [];
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="relative flex max-h-[85vh] w-full max-w-lg flex-col rounded-3xl border border-line bg-surface p-6 shadow-2xl">
-        <button onClick={onClose} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full border border-line text-muted hover:text-fg" aria-label="Close">
-          <X className="size-4" />
-        </button>
-        <h2 className="pr-10 font-display text-[24px]">Unmatched emails</h2>
+  return (
+    <Modal title="Unmatched emails" size="lg" scroll={false} onClose={onClose}>
         <p className="mt-1 text-[14px] text-muted">These didn't fit any trip's dates. Send each to a trip to review it there, or delete it.</p>
         <ul className="-mx-1 mt-4 min-h-0 space-y-2.5 overflow-y-auto px-1">
           {items.map((it) => {
@@ -107,8 +96,6 @@ function UnmatchedSheet({ items, trips, onChange, onClose }: { items: InboxItem[
             );
           })}
         </ul>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }

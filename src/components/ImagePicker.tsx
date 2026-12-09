@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { Photo } from "./Photo";
 import { PhotoCredit } from "./PhotoCredit";
-import { Check, ImageOff, Link2, Loader2, Search, Trash2, X } from "lucide-react";
+import { Check, ImageOff, Link2, Loader2, Search, Trash2 } from "lucide-react";
 import { googlePhotos, searchImages, webImages, type PlaceImage, trackPick, forStorage, unsplashIssue } from "../lib/images";
 import { GOOGLE_KEY } from "../lib/google";
 import { inputCls } from "./ui";
+import { Modal } from "./Modal";
 
 interface ImagePickerProps {
   initialQuery: string;
@@ -87,7 +87,6 @@ export function ImagePicker({ initialQuery, name, coords, googlePlaceId, address
 
   return (
     <PickerDialog onClose={onClose}>
-      <PickerHeader onClose={onClose} />
       <SearchForm q={q} onQChange={setQ} onSearch={() => setTerm(q.trim())} />
       <PhotoGrid shown={shown} current={current} onPick={pick} onBroken={onBroken} />
       {shown !== null && unsplashIssue && <p className="-mt-1 text-[12px] text-muted">{unsplashIssue}</p>}
@@ -107,26 +106,12 @@ export function ImagePicker({ initialQuery, name, coords, googlePlaceId, address
   );
 }
 
-/** Full-screen backdrop; a click outside the card closes the picker. */
+/** The shared dialog shell; a click outside the card closes the picker. */
 function PickerDialog({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/65 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="flex max-h-[85vh] w-full max-w-3xl flex-col gap-4 rounded-2xl border border-line bg-surface p-5 shadow-2xl">
-        {children}
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
-function PickerHeader({ onClose }: { onClose: () => void }) {
   return (
-    <div className="flex items-center justify-between">
-      <h2 className="font-display text-2xl">Choose a photo</h2>
-      <button onClick={onClose} className="text-muted hover:text-fg" aria-label="Close">
-        <X className="size-5" />
-      </button>
-    </div>
+    <Modal onClose={onClose} title="Choose a photo" size="2xl" scroll={false} className="gap-4">
+      {children}
+    </Modal>
   );
 }
 

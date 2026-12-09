@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Mail, RotateCcw, Sparkles, User, X } from "lucide-react";
+import { Mail, RotateCcw, Sparkles, User } from "lucide-react";
 import type * as Y from "yjs";
 import { changedSince, describeChange, historyArray, type HistoryChange, type HistoryEntry } from "../lib/history";
 import { isDraftSection, revertHistory, type TripState } from "../lib/trips";
 import { daysBetween, formatShort } from "../lib/dates";
 import { askConfirm } from "./ConfirmDialog";
+import { Modal } from "./Modal";
 
 type Filter = "all" | "me" | "claude" | "email";
 const FILTERS: [Filter, string][] = [
@@ -30,29 +30,13 @@ export function HistoryDialog({ doc, state, readOnly, myEmail, onClose }: { doc:
     return () => arr.unobserve(sync);
   }, [doc]);
 
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => {
-      // Escape closes the confirm card first (it has its own listener)
-      if (e.key === "Escape" && !document.querySelector('[role="alertdialog"]')) onClose();
-    };
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
-
   const shown = useMemo(() => entries.slice().reverse().filter((e) => filter === "all" || e.by === filter), [entries, filter]);
   const groups = useMemo(() => groupByDay(shown), [shown]);
   const open = shown.filter((e) => !e.revertedBy);
   const bulk = (filter === "claude" || filter === "email") && open.length >= 2;
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div role="dialog" aria-label="History" onClick={(e) => e.stopPropagation()} className="flex max-h-[90vh] w-full max-w-lg flex-col rounded-3xl border border-line bg-surface p-6 shadow-2xl max-sm:p-5">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-display text-2xl">History</h2>
-          <button onClick={onClose} className="grid size-9 place-items-center rounded-full border border-line text-muted hover:text-fg" aria-label="Close">
-            <X className="size-4" />
-          </button>
-        </div>
+  return (
+    <Modal onClose={onClose} title="History" size="lg" scroll={false}>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <FilterChips value={filter} onPick={setFilter} />
           {bulk && <RevertAll doc={doc} list={open} />}
@@ -63,9 +47,7 @@ export function HistoryDialog({ doc, state, readOnly, myEmail, onClose }: { doc:
             <DayGroup key={g.key} label={g.label} entries={g.entries} state={state} doc={doc} readOnly={readOnly} myEmail={myEmail} />
           ))}
         </div>
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 

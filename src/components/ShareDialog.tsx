@@ -3,6 +3,7 @@ import { Check, Copy, Eye, Link2, Loader2, Pencil, RotateCcw, UserPlus, X } from
 import { api, shareUrl } from "../lib/api";
 import { askConfirm } from "./ConfirmDialog";
 import { Menu } from "./Menu";
+import { Modal } from "./Modal";
 
 type Links = { view?: string; edit?: string };
 
@@ -17,21 +18,13 @@ export function ShareDialog({ tripId, onClose }: { tripId: string; onClose: () =
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-h-[90vh] max-w-md space-y-5 overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl">Share trip</h2>
-          <button onClick={onClose} className="text-muted hover:text-fg" aria-label="Close">
-            <X className="size-5" />
-          </button>
-        </div>
-        <People tripId={tripId} />
-        <p className="pt-1 text-[11px] font-bold tracking-wider text-muted uppercase">Or share a link</p>
-        {busy && <Loader2 className="size-5 animate-spin text-muted" />}
-        {error && <p className="text-sm text-danger">{error}</p>}
-        {!busy && !error && <LinkRows links={links} copied={copied} onCopy={copy} onReset={reset} />}
-      </div>
-    </div>
+    <Modal onClose={onClose} title="Share trip" size="md" className="space-y-5">
+      <People tripId={tripId} />
+      <p className="pt-1 text-[11px] font-bold tracking-wider text-muted uppercase">Or share a link</p>
+      {busy && <Loader2 className="size-5 animate-spin text-muted" />}
+      {error && <p className="text-sm text-danger">{error}</p>}
+      {!busy && !error && <LinkRows links={links} copied={copied} onCopy={copy} onReset={reset} />}
+    </Modal>
   );
 }
 

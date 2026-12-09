@@ -6,6 +6,7 @@ import { CurrencySelect } from "./CurrencySelect";
 import { BudgetCharts, CsvButton, exportBudgetCsv } from "./BudgetCharts";
 import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
+import { Modal } from "./Modal";
 import type * as Y from "yjs";
 import { ArrowLeft, ArrowRight, BedDouble, Camera, Car, ChevronDown, ChevronRight, Fuel, Image as ImageIcon, Landmark, Loader2, Pencil, Plane, Plus, Receipt, ShoppingBag, ShoppingCart, Ticket, TrainFront, Trash2, Users, Utensils, Wine, X } from "lucide-react";
 import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, walletFor, walletsOf, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
@@ -974,13 +975,8 @@ export function ExpenseForm({
 
   const remove = async () => (await askConfirm({ title: "Delete this expense?", body: "It's removed from the budget and the split." })) && (removeExpense(doc, initial.id!), onClose());
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div onClick={(ev) => ev.stopPropagation()} className="relative max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-line bg-surface p-6 shadow-2xl">
-        <button type="button" onClick={onClose} className="absolute top-4 right-4 grid size-9 place-items-center rounded-full border border-line text-muted hover:text-fg" aria-label="Close">
-          <X className="size-4" />
-        </button>
-
+  return (
+    <Modal onClose={onClose} size="md">
         {view === "category" ? (
           <CategoryStep cat={cat} onPick={(c) => (set({ category: c }), setView("form"))} onBack={() => setView("form")} />
         ) : (
@@ -1045,9 +1041,7 @@ export function ExpenseForm({
             </div>
           </form>
         )}
-      </div>
-    </div>,
-    document.body,
+    </Modal>
   );
 }
 

@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from "react";
 import { CurrencySelect } from "./CurrencySelect";
 import { useNavigate } from "react-router-dom";
-import { FileUp, Loader2, MapPin, X } from "lucide-react";
+import { FileUp, Loader2, MapPin } from "lucide-react";
+import { Modal } from "./Modal";
 import { parseWanderlog, type RawItem, type WanderlogTrip } from "../lib/wanderlog/parse";
 import { extractPdf } from "../lib/wanderlog/extract";
 import { importWanderlog, type Progress } from "../lib/wanderlog/importTrip";
@@ -77,17 +78,7 @@ export function WanderlogImport({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 grid grid-cols-[minmax(0,1fr)] place-items-center bg-black/60 p-4 backdrop-blur-sm" onClick={() => !busy && onClose()}>
-      <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md space-y-5 rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl">Import from Wanderlog</h2>
-          {!busy && (
-            <button onClick={onClose} className="text-muted hover:text-fg" aria-label="Close">
-              <X className="size-5" />
-            </button>
-          )}
-        </div>
-
+    <Modal title="Import from Wanderlog" size="md" dismissable={!busy} className="space-y-5" onClose={onClose}>
         {!trip && <PickStep busy={busy} onFile={pick} />}
 
         {trip && !progress && (
@@ -109,8 +100,7 @@ export function WanderlogImport({ onClose }: { onClose: () => void }) {
         {progress && <ProgressStep progress={progress} onSkip={() => ctrl.current?.abort()} />}
 
         {error && <p className="text-sm text-danger">{error}</p>}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
