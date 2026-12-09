@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2, MapPin, Globe2, AlertCircle } from "lucide-react";
 import { localDestinations, resolveDestination, searchDestinations, type Destination } from "../../lib/destinations";
-import { inputCls } from "../NewTripDialog";
+import { inputCls } from "../ui";
 
 type Status = "idle" | "searching" | "results" | "none" | "offline";
 export type DestValue = { text: string; place: Destination | null; freeform: boolean };

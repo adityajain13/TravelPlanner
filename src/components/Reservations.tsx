@@ -21,7 +21,7 @@ import { mergeReservations, patchReservation, removeFromEmail, removeReservation
 import { changesBetween, duplicateOf, updatePatch } from "../lib/inbox";
 import { locateBooking } from "../lib/locate";
 import { formatMoney } from "../lib/fx";
-import { inputCls } from "./NewTripDialog";
+import { inputCls } from "./ui";
 import { LiveLine } from "./LiveFlight";
 
 export const RES_ICON: Record<ReservationType, React.ReactNode> = {

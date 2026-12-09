@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Mail, Users } from "lucide-react";
 import { api, useSession } from "../lib/api";
-import { inputCls } from "../components/NewTripDialog";
+import { inputCls } from "../components/ui";
 
 export function Login() {
   const { status, setEmail } = useSession();

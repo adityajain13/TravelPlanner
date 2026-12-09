@@ -5,7 +5,7 @@ import { DestinationField } from "./DestinationField";
 import { GlobeView } from "./GlobeView";
 import { InlineRangeCalendar } from "./InlineRangeCalendar";
 import { useNewTrip } from "./useNewTrip";
-import { inputCls } from "../NewTripDialog";
+import { inputCls } from "../ui";
 
 export function NewTripModalB({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const t = useNewTrip();

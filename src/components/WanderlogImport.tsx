@@ -6,7 +6,7 @@ import { parseWanderlog, type RawItem, type WanderlogTrip } from "../lib/wanderl
 import { extractPdf } from "../lib/wanderlog/extract";
 import { importWanderlog, type Progress } from "../lib/wanderlog/importTrip";
 import { formatRange } from "../lib/dates";
-import { inputCls } from "./NewTripDialog";
+import { inputCls } from "./ui";
 
 const SYMBOL_CURRENCY: Record<string, string> = { "€": "EUR", "£": "GBP", "¥": "JPY", "₩": "KRW", "₹": "INR", $: "CAD" };
 

@@ -5,7 +5,7 @@ import { PhotoCredit } from "./PhotoCredit";
 import { Check, ImageOff, Link2, Loader2, Search, Trash2, X } from "lucide-react";
 import { googlePhotos, searchImages, webImages, type PlaceImage, trackPick, forStorage, unsplashIssue } from "../lib/images";
 import { GOOGLE_KEY } from "../lib/google";
-import { inputCls } from "./NewTripDialog";
+import { inputCls } from "./ui";
 
 interface ImagePickerProps {
   initialQuery: string;
