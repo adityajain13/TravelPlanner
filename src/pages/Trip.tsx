@@ -1430,9 +1430,10 @@ export function TripPage() {
           />
         </OverviewScreen>
       )}
-      {showTimeLapse && doc && <TimeLapse doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} />}
+      {showTimeLapse && doc && <TimeLapse doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} onLog={() => (setShowTimeLapse(false), setShowHistory(true))} />}
       {showHistory && (
         <HistoryDialog
+          onTimeLapse={hasBefore ? () => (setShowHistory(false), openTimeLapse()) : undefined}
           doc={doc}
           state={state}
           readOnly={readOnly}

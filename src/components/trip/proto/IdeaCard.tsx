@@ -104,6 +104,17 @@ export function IdeaCard({
 }) {
   const it = idea.item;
   const [style] = useCardStyle();
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [menu, setMenu] = useState<null | "main" | "category">(null);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const off = (e: MouseEvent) =>
+      box.current && !box.current.contains(e.target as Node) && setMenu(null);
+    document.addEventListener("mousedown", off);
+    return () => document.removeEventListener("mousedown", off);
+  }, [menu]);
   if (style === "fit")
     return (
       <IdeaFitCard
@@ -129,17 +140,6 @@ export function IdeaCard({
       />
     );
   const group = people.length >= 2;
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [menu, setMenu] = useState<null | "main" | "category">(null);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!menu) return;
-    const off = (e: MouseEvent) =>
-      box.current && !box.current.contains(e.target as Node) && setMenu(null);
-    document.addEventListener("mousedown", off);
-    return () => document.removeEventListener("mousedown", off);
-  }, [menu]);
   const whyOpen = (editing || startWhy) && !readOnly;
   const closeWhy = () => (setEditing(false), onDoneWhy());
   const mustOn = isMustDo(it);

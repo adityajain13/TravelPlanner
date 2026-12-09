@@ -17,6 +17,7 @@ import { googleMapsLink } from "../lib/photon";
 import { GoogleDetails } from "./GoogleDetails";
 import { SectionPicker, type SectionTarget } from "./SectionPicker";
 import { WalkButton } from "./WalkButton";
+import { PeopleChips } from "./Pickers";
 
 interface Props {
   item: Item;
@@ -448,25 +449,19 @@ function WhoPicker({ item, people, onChange }: { item: Item; people: string[]; o
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
       <Users className="size-3.5 text-muted" />
-      {[undefined, ...people].map((t) => {
-        const on = t === undefined ? !item.who?.length : !!item.who?.includes(t);
-        return (
-          <button
-            key={t ?? "everyone"}
-            type="button"
-            onClick={() => {
-              if (t === undefined) return setWho(undefined);
-              const next = on ? (item.who ?? []).filter((x) => x !== t) : [...(item.who ?? []), t];
-              // Everyone ticked = everyone
-              setWho(next.length && next.length < people.length ? next : undefined);
-            }}
-            title={t ? `Only ${t} goes here (their own route)` : "Everyone goes here"}
-            className={`rounded-full px-2.5 py-1 font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`}
-          >
-            {t ?? "Everyone"}
-          </button>
-        );
-      })}
+      <PeopleChips
+        people={people}
+        everyone="Everyone"
+        isOn={(t) => (t === undefined ? !item.who?.length : !!item.who?.includes(t))}
+        onPick={(t) => {
+          if (t === undefined) return setWho(undefined);
+          const on = !!item.who?.includes(t);
+          const next = on ? (item.who ?? []).filter((x) => x !== t) : [...(item.who ?? []), t];
+          // Everyone ticked = everyone
+          setWho(next.length && next.length < people.length ? next : undefined);
+        }}
+        size="sm"
+      />
     </div>
   );
 }
@@ -486,20 +481,13 @@ function RidePicker({ item, people, onChange }: { item: Item; people: string[]; 
     <div className="flex flex-wrap items-center gap-1.5 text-[13px]">
       <Car className="size-3.5 text-muted" />
       <span className="font-semibold text-muted">Getting there</span>
-      {[undefined, ...drivers].map((t) => {
-        const on = t === undefined ? !ride : ride?.by === t;
-        return (
-          <button
-            key={t ?? "own"}
-            type="button"
-            onClick={() => onChange({ ride: t === undefined ? undefined : { by: t, drop: true, pick: true } })}
-            title={t ? `${t} drives them here` : "They get there on their own"}
-            className={`rounded-full px-2.5 py-1 font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`}
-          >
-            {t ?? "Own way"}
-          </button>
-        );
-      })}
+      <PeopleChips
+        people={drivers}
+        everyone="Own way"
+        isOn={(t) => (t === undefined ? !ride : ride?.by === t)}
+        onPick={(t) => onChange({ ride: t === undefined ? undefined : { by: t, drop: true, pick: true } })}
+        size="sm"
+      />
       {ride &&
         (["drop", "pick"] as const).map((k) => (
           <button

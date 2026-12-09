@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChangesViews } from "../HistoryDialog";
 import { createPortal } from "react-dom";
 import type * as Y from "yjs";
 import { Pause, Play, RotateCcw, X } from "lucide-react";
@@ -28,7 +29,7 @@ function useDocTick(doc: Y.Doc) {
 const shortDate = (ms: number) => dtf(undefined, { month: "short", day: "numeric" }).format(new Date(ms));
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-export function TimeLapse({ doc, today, readOnly, onClose }: { doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void }) {
+export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void; /** Switch to the change log. */ onLog?: () => void }) {
   const tick = useDocTick(doc);
   const snaps = useMemo(() => readSnapshots(doc), [doc, tick]);
   const trip = useMemo(() => readTrip(doc), [doc, tick]);
@@ -118,12 +119,13 @@ export function TimeLapse({ doc, today, readOnly, onClose }: { doc: Y.Doc; today
         <button onClick={onClose} aria-label="Close time-lapse" className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-surface-2">
           <X className="size-5" />
         </button>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="font-display text-[19px] leading-tight">How the trip changed</h2>
           <p className="truncate text-[12px] text-muted">
             Plan on {beforeDate} vs {afterDate}
           </p>
         </div>
+        {onLog && <ChangesViews view="lapse" onLog={onLog} onTimeLapse={() => undefined} className="shrink-0" />}
       </header>
 
       <main className="mx-auto w-full max-w-3xl space-y-7 px-4 py-6 pb-28 sm:px-6">

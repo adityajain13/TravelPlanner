@@ -8,6 +8,7 @@ import { formatShort, todayISO } from "../lib/dates";
 import { askConfirm } from "./ConfirmDialog";
 import { CurrencySelect } from "./CurrencySelect";
 import { DateField } from "./DatePicker";
+import { Chips, PeopleChips, type ChipOption } from "./Pickers";
 
 const pill = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`;
 const FIELD = "min-w-0 rounded-xl border border-line bg-bg px-3 py-2 text-[15px] outline-none focus:border-accent";
@@ -23,18 +24,8 @@ export function looksJapanese(state: TripState) {
 export function WalletChips({ wallets, value, onPick }: { wallets: Wallet[]; value?: string; onPick: (w: Wallet | undefined) => void }) {
   // Names needn't be unique, so a repeated one is told apart by its owner
   const label = (w: Wallet) => (wallets.filter((x) => x.name === w.name).length > 1 ? `${w.owner}'s ${w.name}` : w.name);
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      <button type="button" onClick={() => onPick(undefined)} className={pill(!value)}>
-        Card / cash
-      </button>
-      {wallets.map((w) => (
-        <button type="button" key={w.id} onClick={() => onPick(w)} className={pill(value === w.id)}>
-          {label(w)}
-        </button>
-      ))}
-    </div>
-  );
+  const options: ChipOption<string | undefined>[] = [{ key: undefined, label: "Card / cash" }, ...wallets.map((w) => ({ key: w.id, label: label(w) }))];
+  return <Chips label="Paid with" options={options} isOn={(k) => (k === undefined ? !value : value === k)} onPick={(k) => onPick(wallets.find((w) => w.id === k))} />;
 }
 
 /** Budget → Prepaid cards: each card's balance, its top-ups and spending, and the top-up / set-balance actions. */
@@ -94,13 +85,7 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
       <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
       <div>
         <p className="mb-1.5 text-xs text-muted">Whose card</p>
-        <div className="flex flex-wrap gap-1.5">
-          {travelers.map((t) => (
-            <button type="button" key={t} onClick={() => setOwner(t)} className={pill(owner === t)}>
-              {t}
-            </button>
-          ))}
-        </div>
+        <PeopleChips people={travelers} isOn={(t) => t === owner} onPick={(t) => t && setOwner(t)} />
       </div>
       <div className="flex items-center justify-between gap-3 text-[14px]">
         <span className="text-muted">Holds</span>
@@ -210,13 +195,7 @@ function EditCardForm({ doc, state, card, onDone }: { doc: Y.Doc; state: TripSta
       <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
       <div>
         <p className="mb-1.5 text-xs text-muted">Whose card</p>
-        <div className="flex flex-wrap gap-1.5">
-          {travelers.map((t) => (
-            <button type="button" key={t} onClick={() => setOwner(t)} aria-pressed={owner === t} className={pill(owner === t)}>
-              {t}
-            </button>
-          ))}
-        </div>
+        <PeopleChips people={travelers} isOn={(t) => t === owner} onPick={(t) => t && setOwner(t)} />
       </div>
       <div className="flex items-center justify-between gap-3 text-[14px]">
         <span className="text-muted">Holds</span>

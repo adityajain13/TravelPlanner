@@ -6,6 +6,7 @@ import { isDraftSection, revertHistory, type TripState } from "../lib/trips";
 import { daysBetween, formatShort } from "../lib/dates";
 import { askConfirm } from "./ConfirmDialog";
 import { Modal } from "./Modal";
+import { Chips } from "./Pickers";
 
 type Filter = "all" | "me" | "claude" | "email";
 const FILTERS: [Filter, string][] = [
@@ -18,7 +19,7 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "sh
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** Edit history of the trip: who changed what, when, and a way to put any change back. */
-export function HistoryDialog({ doc, state, readOnly, myEmail, onClose }: { doc: Y.Doc; state: TripState; readOnly: boolean; myEmail?: string; onClose: () => void }) {
+export function HistoryDialog({ doc, state, readOnly, myEmail, onClose, onTimeLapse }: { doc: Y.Doc; state: TripState; readOnly: boolean; myEmail?: string; onClose: () => void; /** Switch to the before-vs-now time-lapse (when a "before" plan is saved). */ onTimeLapse?: () => void }) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -37,6 +38,7 @@ export function HistoryDialog({ doc, state, readOnly, myEmail, onClose }: { doc:
 
   return (
     <Modal onClose={onClose} title="History" size="lg" scroll={false}>
+        {onTimeLapse && <ChangesViews view="log" onLog={() => undefined} onTimeLapse={onTimeLapse} className="mb-3" />}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <FilterChips value={filter} onPick={setFilter} />
           {bulk && <RevertAll doc={doc} list={open} />}
@@ -190,4 +192,21 @@ function headline(c: HistoryChange, state: TripState): string {
   if (v.verb === "moved") return `Moved ${v.name} to ${sectionLabel(v.toSection!, state)}`;
   const what = c.map === "meta" ? "trip" : v.name;
   return v.fields.length ? `Changed ${what} · ${v.fields.join(", ")}` : `Changed ${what}`;
+}
+
+/** The two views of how a trip changed: every edit, or the plan before vs now played back. */
+export function ChangesViews({ view, onLog, onTimeLapse, className = "" }: { view: "log" | "lapse"; onLog: () => void; onTimeLapse: () => void; className?: string }) {
+  return (
+    <Chips
+      label="Changes view"
+      size="sm"
+      className={className}
+      options={[
+        { key: "log", label: "Change log" },
+        { key: "lapse", label: "Time-lapse" },
+      ]}
+      isOn={(k) => k === view}
+      onPick={(k) => (k === "log" ? onLog() : onTimeLapse())}
+    />
+  );
 }

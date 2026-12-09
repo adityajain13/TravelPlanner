@@ -24,6 +24,7 @@ import { locateBooking } from "../lib/locate";
 import { formatMoney } from "../lib/fx";
 import { inputCls } from "./ui";
 import { LiveLine } from "./LiveFlight";
+import { PeopleChips } from "./Pickers";
 
 export const RES_ICON: Record<ReservationType, React.ReactNode> = {
   flight: <Plane className="size-4" />,
@@ -523,19 +524,7 @@ function TravelerChips({ travelers, who, onToggle }: { travelers: string[]; who:
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {/* Chips for the trip's people instead of a native suggestion list; type any other name */}
-      {[undefined, ...new Set([...travelers, ...who.map((p) => p.traveler).filter((t): t is string => !!t)])].map((t) => {
-        const on = t === undefined ? who.length === 1 && !who[0].traveler : who.some((p) => p.traveler === t);
-        return (
-          <button
-            key={t ?? "everyone"}
-            type="button"
-            onClick={() => onToggle(t)}
-            className={`rounded-full px-3 py-1 text-[13px] font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`}
-          >
-            {t ?? "Everyone"}
-          </button>
-        );
-      })}
+      <PeopleChips people={[...new Set([...travelers, ...who.map((p) => p.traveler).filter((t): t is string => !!t)])]} everyone="Everyone" isOn={(t) => (t === undefined ? who.length === 1 && !who[0].traveler : who.some((p) => p.traveler === t))} onPick={onToggle} />
       <input
         placeholder="Someone else? Type a name, press Enter"
         onKeyDown={(e) => {
