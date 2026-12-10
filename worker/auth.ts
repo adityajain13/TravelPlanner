@@ -124,11 +124,11 @@ async function storeLoginCode(env: Env, email: string): Promise<{ code: string; 
 async function sendLoginMail(env: Env, email: string, code: string, link: string): Promise<void> {
   await sendMail(env, {
     to: email,
-    subject: `${code} is your Atlas Journeys sign-in code`,
-    text: `Your login code is ${code}\n\nOr sign in on this device with one tap:\n${link}\n\nThe code expires in 15 minutes. If you didn't ask for this, ignore it.`,
+    // Worded the way Gmail's "Copy code" chip recognizes: "verification code is 123456", in one sentence
+    subject: `${code} is your Atlas Journeys verification code`,
+    text: `Your Atlas Journeys verification code is ${code}\n\nOr sign in on this device with one tap:\n${link}\n\nThe code expires in 15 minutes. If you didn't ask for this, ignore it.`,
     html: `<div style="font-family:system-ui,sans-serif;max-width:420px">
-<p>Your login code:</p>
-<p style="font-size:32px;font-weight:700;letter-spacing:6px;margin:8px 0">${code}</p>
+<p>Your Atlas Journeys verification code is <strong style="font-size:28px;letter-spacing:4px">${code}</strong></p>
 <p><a href="${link}" style="display:inline-block;background:#1f9d55;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-weight:600">Sign in on this device</a></p>
 <p style="color:#6b716d;font-size:13px">Expires in 15 minutes. If you didn't ask for this, ignore it.</p></div>`,
   });
