@@ -93,10 +93,10 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
       </div>
       {err && <p className="text-[13px] text-danger">{err}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
+        <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button disabled={!name.trim()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Add card</button>
+        <button disabled={!name.trim()} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Add card</button>
       </div>
     </form>
   );
@@ -204,10 +204,10 @@ function EditCardForm({ doc, state, card, onDone }: { doc: Y.Doc; state: TripSta
       {used > 0 && currency !== card.currency && <p className="text-[13px] text-muted">Top-ups and spending in {card.currency} stop counting on this card.</p>}
       {err && <p className="text-[13px] text-danger">{err}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
+        <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button disabled={!name.trim()} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Save</button>
+        <button disabled={!name.trim()} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Save</button>
       </div>
     </form>
   );
@@ -302,13 +302,13 @@ function TopUpForm({ doc, state, card, tripCur, onDone }: { doc: Y.Doc; state: T
         </div>
       )}
       {rate != null && <p className="text-right text-[12px] text-muted tabular-nums">1 {cur} = {Number(rate.toPrecision(4))} {tripCur} · card rate</p>}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <DateField value={date} onChange={setDate} placeholder="No date" clearable className="rounded-full px-2.5 py-1 text-[14px] font-semibold hover:bg-surface" />
-        <div className="flex gap-2">
-          <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
+        <div className="ml-auto flex gap-2">
+          <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
             Cancel
           </button>
-          <button disabled={!ok} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-50">
+          <button disabled={!ok} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-50">
             Top up
           </button>
         </div>
@@ -371,10 +371,10 @@ function BalanceForm({ doc, card, onDone }: { doc: Y.Doc; card: WalletSummary; o
       </div>
       {hint && <p className="text-[13px] text-muted">{hint}</p>}
       <div className="flex justify-end gap-2">
-        <button type="button" onClick={onDone} className="rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
+        <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button disabled={!add} className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-50">
+        <button disabled={!add} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-50">
           Add difference
         </button>
       </div>
