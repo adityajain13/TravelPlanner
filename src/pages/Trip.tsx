@@ -9,9 +9,9 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useConverter } from "../lib/fx";
-import { budgetLines, totals } from "../lib/budget";
+import { budgetLines, totals, travelersOf, walletRates } from "../lib/budget";
 import { setShareToken } from "../lib/shareToken";
 import {
   addItem,
@@ -27,6 +27,7 @@ import {
   updateItem,
   type Item,
   type Reservation,
+  walletsOf,
 } from "../lib/trips";
 import { setHistoryAuthor } from "../lib/history";
 import type { AddOptions } from "../components/trip/proto/IdeaFitCard";
@@ -52,7 +53,7 @@ import { useWalkAreas, useWalkToggles } from "../hooks/useWalkAreas";
 import { walkPlan } from "../lib/walkTargets";
 import { ReservationsPanel } from "../components/Reservations";
 import { chipPin, dayChips } from "../lib/dayChips";
-import { BudgetPanel } from "../components/Budget";
+import { BudgetPanel, ExpenseForm } from "../components/Budget";
 import { OverviewButton } from "../components/overview/OverviewButton";
 import { OverviewScreen } from "../components/overview/OverviewScreen";
 import { OverviewContent } from "../components/overview/OverviewContent";
@@ -121,7 +122,10 @@ import type { PlaceResult } from "../lib/photon";
 import { TripLevel } from "../components/trip/proto/TripLevel";
 import { IdeasShelf, type Idea } from "../components/trip/proto/IdeasShelf";
 import { isPrep } from "../components/trip/proto/kinds";
-import { PlanTimesContext } from "../components/ReceiptFlow";
+import { PlanTimesContext, ReceiptFlow } from "../components/ReceiptFlow";
+import { SharedTextDialog } from "../components/SharedTextDialog";
+import { useNativeBridge } from "./useNativeBridge";
+import { sharedFile, takeShared } from "../lib/native";
 import type { PlanTimes } from "../lib/receiptStop";
 
 const LOADING = "loading" as const;
@@ -313,6 +317,48 @@ export function TripPage() {
     }
     return m;
   }, [timed, state]);
+  // Android app: today's plan and reminders for the home-screen widget (nothing on the web)
+  useNativeBridge({ tripId: id, state, timed, legsBySection, convert: fx.convert });
+  // Android app: the actions the app asks for (a receipt photo, shared content, a new expense)
+  const [nativeReceipt, setNativeReceipt] = useState<File | null>(null);
+  const [nativeExpense, setNativeExpense] = useState(false);
+  const [sharedText, setSharedText] = useState<string | null>(null);
+  // Set once switchTab exists (further down): the card-balances widget opens the Budget tab
+  const openBudget = useRef<() => void>(() => undefined);
+  const runNative = useCallback(async (action: string) => {
+    if (action === "budget") {
+      openBudget.current();
+      return;
+    }
+    if (action === "expense") {
+      setNativeExpense(true);
+      return;
+    }
+    if (action !== "receipt" && action !== "shared") return;
+    const s = takeShared();
+    if (s?.type === "image") setNativeReceipt(await sharedFile(s));
+    else if (s?.type === "text") setSharedText(s.text);
+  }, []);
+  const nativeReady = !!doc && !!state && !readOnly;
+  useEffect(() => {
+    if (!nativeReady) return;
+    const run = (a: string) => void runNative(a).catch(() => undefined);
+    window.__atlasNative = (a) => {
+      run(a);
+      return true;
+    };
+    // Opened from a widget or share target: ?native=receipt | expense | shared
+    const a = new URLSearchParams(location.search).get("native");
+    if (a) {
+      run(a);
+      const u = new URL(location.href);
+      u.searchParams.delete("native");
+      window.history.replaceState(window.history.state, "", u);
+    }
+    return () => {
+      delete window.__atlasNative;
+    };
+  }, [nativeReady, runNative]);
   // Background fix-ups (pins, photos, notes, old imports)
   useTripUpkeep({ doc, state, readOnly, lite, auth });
   // Live flight status (delays, gates, belts) for flights around today; signed-in editors only
@@ -578,6 +624,8 @@ export function TripPage() {
     };
     requestAnimationFrame(step);
   };
+  openBudget.current = () => switchTab("budget");
+
   const go = (next: Tab, targetId?: string) => {
     setTab(next);
     setMobileView("plan");
@@ -1441,6 +1489,24 @@ export function TripPage() {
           onClose={() => setShowHistory(false)}
         />
       )}
+      {nativeReceipt && doc && state && <ReceiptFlow doc={doc} state={state} file={nativeReceipt} onClose={() => setNativeReceipt(null)} />}
+      {nativeExpense && doc && state && (
+        <ExpenseForm
+          doc={doc}
+          travelers={travelersOf(state)}
+          wallets={walletsOf(state.meta)}
+          cardRates={walletRates(state, fx.convert)}
+          tripCurrency={state.meta.currency ?? "CAD"}
+          initial={{
+            currency: state.meta.currency ?? "CAD",
+            category: "food",
+            date: todayISO() >= state.meta.startDate && todayISO() <= state.meta.endDate ? todayISO() : state.meta.startDate,
+            paidBy: travelersOf(state)[0],
+          }}
+          onClose={() => setNativeExpense(false)}
+        />
+      )}
+      {sharedText != null && doc && state && <SharedTextDialog doc={doc} state={state} text={sharedText} onClose={() => setSharedText(null)} />}
       <MobileViewSwitch mobileView={mobileView} setMobileView={setMobileView} />
       <LayoutSwitch
         extra={

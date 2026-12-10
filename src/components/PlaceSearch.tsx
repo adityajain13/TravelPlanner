@@ -28,6 +28,8 @@ interface Props {
   /** Escape, or leaving the box empty (used by the inline "insert here" search). */
   onCancel?: () => void;
   placeholder?: string;
+  /** Starts the search with this text (it runs the same lookup as typing it). */
+  initialQuery?: string;
 }
 
 type Row = { kind: "osm"; r: PlaceResult } | { kind: "google"; s: GoogleSuggestion } | { kind: "note" };
@@ -81,8 +83,8 @@ function buildRows(term: string, results: PlaceResult[], google: GoogleSuggestio
  * "Add a place": OpenStreetMap results (nearby and worldwide, ranked by name match), Google
  * suggestions for what OSM doesn't know, a pasted Google Maps link, or the text as a note.
  */
-export function PlaceSearch({ near, countryCode, onPick, onNote, autoFocus, onCancel, placeholder }: Props) {
-  const [q, setQ] = useState("");
+export function PlaceSearch({ near, countryCode, onPick, onNote, autoFocus, onCancel, placeholder, initialQuery }: Props) {
+  const [q, setQ] = useState(initialQuery ?? "");
   const [results, setResults] = useState<PlaceResult[]>([]);
   const [google, setGoogle] = useState<GoogleSuggestion[]>([]);
   const [loading, setLoading] = useState(false);

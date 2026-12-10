@@ -9,6 +9,16 @@ import { Login } from "./pages/Login";
 import { ShareJoin } from "./pages/ShareJoin";
 import { RequireAuth } from "./components/RequireAuth";
 import { RouteError, reloadOnce } from "./components/RouteError";
+import "./lib/native";
+
+// Android back button (the app asks first): close the top dialog or popover via Escape, which every Modal handles
+window.__atlasBack = () => {
+  const open = document.querySelector('[role="dialog"], [data-popover]');
+  if (!open) return false;
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  return true;
+};
 
 // A chunk from the previous deploy failed to load (e.g. the map): fetch the new build
 window.addEventListener("vite:preloadError", (e) => {
