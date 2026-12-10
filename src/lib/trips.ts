@@ -77,6 +77,8 @@ export interface Item extends CostSplit {
   travelMode?: import("./routing").TravelMode;
   /** Extra minutes added to the way here (traffic, parking…). */
   travelBuffer?: number;
+  /** A rest stop at this hotel booking (its id): back to the room mid-day. */
+  restAt?: string;
   /** The forwarded email (inbox row) this came from. */
   inboxId?: string;
   /** Imported stop whose pin came from the careful booking lookup (older imports get re-checked once). */

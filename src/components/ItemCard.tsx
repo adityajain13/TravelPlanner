@@ -6,7 +6,7 @@ import { CurrencySelect } from "./CurrencySelect";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { ReceiptButton } from "./ReceiptFlow";
-import { Car, ReceiptText, Bookmark, CheckSquare, Clock, Users, ListChecks, Plus, X, ExternalLink, GripVertical, ImagePlus, Milestone, StickyNote, Trash2, Wallet } from "lucide-react";
+import { BedDouble, Car, ReceiptText, Bookmark, CheckSquare, Clock, Users, ListChecks, Plus, X, ExternalLink, GripVertical, ImagePlus, Milestone, StickyNote, Trash2, Wallet } from "lucide-react";
 import { ImagePicker } from "./ImagePicker";
 import { Photo } from "./Photo";
 import { PhotoCredit } from "./PhotoCredit";
@@ -273,7 +273,10 @@ function CardGutter({
 /** The card's heading: a stop's name, or a checklist / note in its editable form. */
 function CardTitle({ item, readOnly, onChange, onDelete }: Pick<Props, "item" | "readOnly" | "onChange" | "onDelete">) {
   return item.kind === "place" ? (
-    <p className="text-[17px] leading-snug font-bold">{item.name}</p>
+    <p className="text-[17px] leading-snug font-bold">
+      {item.restAt && <BedDouble className="mr-1.5 -mt-0.5 inline size-4 text-muted" aria-label="Rest stop" />}
+      {item.name}
+    </p>
   ) : item.kind === "checklist" ? (
     <ChecklistBody item={item} readOnly={readOnly} onChange={onChange} onDelete={onDelete} />
   ) : (

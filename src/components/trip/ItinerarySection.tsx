@@ -82,6 +82,17 @@ export function ItinerarySection({ c, s, si }: { c: PlanContext; s: PlanSection;
           revealAdded(newId);
         }}
         onAddNote={(text, index, startTime) => addItem(doc, s.writeKey ?? s.key, { kind: "note", name: text, ...(startTime ? { startTime } : {}) }, undefined, index)}
+        {...(() => {
+          // The day's hotel: tonight's, else the one checked out of this morning
+          const h = s.kind === "day" && s.date ? state.reservations.find((r) => r.type === "lodging" && r.lat != null && r.startDate && r.endDate && r.startDate <= s.date! && r.endDate > s.date!) ?? state.reservations.find((r) => r.type === "lodging" && r.lat != null && r.endDate === s.date) : undefined;
+          return h
+            ? {
+                hotelName: h.title,
+                onAddHotel: (index?: number, startTime?: string) =>
+                  addItem(doc, s.writeKey ?? s.key, { kind: "place", name: h.title, lat: h.lat, lng: h.lng, ...(h.address ? { address: h.address } : {}), stay: 60, restAt: h.id, ...(startTime ? { startTime } : {}) }, undefined, index),
+              }
+            : {};
+        })()}
         onAddChecklist={(index, startTime) =>
           addItem(doc, s.writeKey ?? s.key, { kind: "checklist", name: "", checks: [{ id: Math.random().toString(36).slice(2, 10), text: "" }], ...(startTime ? { startTime } : {}) }, undefined, index)
         }

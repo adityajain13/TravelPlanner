@@ -2,7 +2,7 @@ import { createContext, Fragment, useContext, useEffect, useRef, useState, type 
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Car, Check, ChevronDown, Clock, Columns3, Eye, ExternalLink, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, ReceiptText, StickyNote, Trash2 } from "lucide-react";
+import { BedDouble, Car, Check, ChevronDown, Clock, Columns3, Eye, ExternalLink, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, ReceiptText, StickyNote, Trash2 } from "lucide-react";
 import type { Item, Reservation } from "../lib/trips";
 import { RES_ICON } from "./Reservations";
 import { LiveLine, LiveTag } from "./LiveFlight";
@@ -71,6 +71,9 @@ interface Props {
   onAddPlace: (p: PlaceResult, index?: number, startTime?: string) => void;
   onAddNote: (text: string, index?: number, startTime?: string) => void;
   onAddChecklist?: (index?: number, startTime?: string) => void;
+  /** Add a rest stop at the day's hotel (the "+" menu and the add row offer it), named hotelName. */
+  onAddHotel?: (index?: number, startTime?: string) => void;
+  hotelName?: string;
   onChange: (id: string, patch: Partial<Item>) => void;
   onDelete: (id: string) => void;
   checked?: Set<string>;
@@ -215,6 +218,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
 
   return (
     <LegBufferCtx.Provider value={p.onLegBuffer}>
+    <HotelCtx.Provider value={!p.readOnly && p.onAddHotel && p.hotelName ? { name: p.hotelName, add: p.onAddHotel } : undefined}>
       <section
         ref={setNodeRef}
         id={`sec-${info.key}`}
@@ -312,11 +316,14 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
           </div>
         )}
       </section>
+    </HotelCtx.Provider>
     </LegBufferCtx.Provider>
   );
 }
 
 /** Sets the extra minutes on a travel leg; provided by each day / list section. */
+/** The day's hotel, for "Rest at hotel" in the add menus. */
+const HotelCtx = createContext<{ name: string; add: (index?: number, startTime?: string) => void } | undefined>(undefined);
 const LegBufferCtx = createContext<((legId: string, min: number | undefined) => void) | undefined>(undefined);
 
 const roundBtn = "grid size-10 shrink-0 place-items-center rounded-full border border-line text-muted transition-colors hover:border-accent hover:text-fg";
@@ -964,9 +971,10 @@ interface InsertGapProps {
 
 /** The "+" between two stops, its menu, and the legs (travel) that arrive at this stop. */
 function InsertGap({ idx, itemId, legs, readOnly, onLegMode, menuAt, setMenuAt, setInsertAt, onAddNote, onAddChecklist }: InsertGapProps) {
+  const hotel = useContext(HotelCtx);
   return (
     <div className="group/gap relative">
-      <GapPlus k={idx} menuAt={menuAt} setMenuAt={setMenuAt} setInsertAt={setInsertAt} onNote={() => onAddNote("", idx)} onChecklist={onAddChecklist && (() => onAddChecklist(idx))} />
+      <GapPlus k={idx} menuAt={menuAt} setMenuAt={setMenuAt} setInsertAt={setInsertAt} onNote={() => onAddNote("", idx)} onChecklist={onAddChecklist && (() => onAddChecklist(idx))} hotel={hotel && { name: hotel.name, add: () => hotel.add(idx) }} />
       {!legs?.has(itemId) && <div className="h-3.5" />}
       {legs?.has(itemId) && <LegChips legs={legs} id={itemId} readOnly={readOnly} onLegMode={onLegMode} />}
     </div>
@@ -981,6 +989,7 @@ function GapPlus({
   setInsertAt,
   onNote,
   onChecklist,
+  hotel,
 }: {
   k: GapKey;
   menuAt: GapKey | null;
@@ -988,6 +997,7 @@ function GapPlus({
   setInsertAt: Dispatch<SetStateAction<GapKey | null>>;
   onNote: () => void;
   onChecklist?: () => void;
+  hotel?: { name: string; add: () => void };
 }) {
   const open = menuAt === k;
   return (
@@ -1006,6 +1016,7 @@ function GapPlus({
           onPlace={() => (setMenuAt(null), setInsertAt(k))}
           onNote={() => (setMenuAt(null), onNote())}
           onChecklist={onChecklist && (() => (setMenuAt(null), onChecklist()))}
+          hotel={hotel && { name: hotel.name, add: () => (setMenuAt(null), hotel.add()) }}
         />
       )}
     </>
@@ -1035,6 +1046,7 @@ interface ChipGapProps {
  * place or note takes a time that slots it there (see timeForGap), since bookings are placed by time.
  */
 function ChipGap({ index, gapKey, startTime, pill, near, countryCode, menuAt, setMenuAt, insertAt, setInsertAt, onAddPlace, onAddNote, onAddChecklist }: ChipGapProps) {
+  const hotel = useContext(HotelCtx);
   if (insertAt === gapKey)
     return (
       <div className={`w-full py-1.5 pr-1 ${pill ? "" : "pl-9"}`} data-popover>
@@ -1057,6 +1069,7 @@ function ChipGap({ index, gapKey, startTime, pill, near, countryCode, menuAt, se
         setInsertAt={setInsertAt}
         onNote={() => onAddNote("", index, startTime)}
         onChecklist={onAddChecklist && (() => onAddChecklist(index, startTime))}
+        hotel={hotel && { name: hotel.name, add: () => hotel.add(index, startTime) }}
       />
       <div className="h-3.5" />
     </div>
@@ -1065,6 +1078,7 @@ function ChipGap({ index, gapKey, startTime, pill, near, countryCode, menuAt, se
 
 /** The add row at the bottom of a day or list: place search, note and checklist. */
 function AddRow({ near, countryCode, onAddPlace, onAddNote, onAddChecklist }: Pick<Props, "near" | "countryCode" | "onAddPlace" | "onAddNote" | "onAddChecklist">) {
+  const hotel = useContext(HotelCtx);
   return (
     <div className="flex items-center gap-2 pt-1.5 pl-6">
       <PlaceSearch near={near} countryCode={countryCode} onPick={onAddPlace} onNote={onAddNote} />
@@ -1076,12 +1090,17 @@ function AddRow({ near, countryCode, onAddPlace, onAddNote, onAddChecklist }: Pi
           <ListChecks className="size-[18px]" />
         </button>
       )}
+      {hotel && (
+        <button onClick={() => hotel.add()} className={roundBtn} title={`Rest at ${hotel.name}`} aria-label={`Rest at ${hotel.name}`}>
+          <BedDouble className="size-[18px]" />
+        </button>
+      )}
     </div>
   );
 }
 
 /** Wanderlog's "+" between stops: add a place, a note or a checklist right here. */
-function InsertMenu({ onClose, onPlace, onNote, onChecklist }: { onClose: () => void; onPlace: () => void; onNote: () => void; onChecklist?: () => void }) {
+function InsertMenu({ onClose, onPlace, onNote, onChecklist, hotel }: { onClose: () => void; onPlace: () => void; onNote: () => void; onChecklist?: () => void; hotel?: { name: string; add: () => void } }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
@@ -1092,7 +1111,7 @@ function InsertMenu({ onClose, onPlace, onNote, onChecklist }: { onClose: () => 
   }, [onClose]);
   const row = "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[15px] hover:bg-surface-2";
   return (
-    <div ref={ref} data-popover className="absolute top-full left-0 z-40 mt-0.5 w-52 rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
+    <div ref={ref} data-popover className="absolute top-full left-0 z-40 mt-0.5 w-60 rounded-xl border border-line bg-surface p-1.5 shadow-2xl">
       <button onClick={onPlace} className={row}>
         <MapPin className="size-4 text-accent" /> Add a place
       </button>
@@ -1102,6 +1121,11 @@ function InsertMenu({ onClose, onPlace, onNote, onChecklist }: { onClose: () => 
       {onChecklist && (
         <button onClick={onChecklist} className={row}>
           <ListChecks className="size-4 text-muted" /> Add a checklist
+        </button>
+      )}
+      {hotel && (
+        <button onClick={hotel.add} className={row}>
+          <BedDouble className="size-4 shrink-0 text-muted" /> <span className="min-w-0 truncate">Rest at {hotel.name}</span>
         </button>
       )}
     </div>
