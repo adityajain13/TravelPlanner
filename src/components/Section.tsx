@@ -424,9 +424,13 @@ function viaKeyOf(c: { r: Reservation; copies?: Reservation[]; verb?: string }, 
 
 function LegChips({ legs, id, readOnly, onLegMode }: { legs: Props["legs"]; id: string; readOnly?: boolean; onLegMode?: Props["onLegMode"] }) {
   const onBuffer = useContext(LegBufferCtx);
+  const column = useContext(ColumnWhoCtx);
   return legKeysFor(legs, id).map((k) => {
     const l = legs!.get(k)!;
-    return <LegChip key={k} mode={l.mode} state={l.state} readOnly={readOnly} onMode={(m) => onLegMode?.(k, m)} from={l.from} to={l.to} label={l.label} buffer={l.buffer} onBuffer={readOnly || !onBuffer ? undefined : (b) => onBuffer(k, b)} />;
+    let label = l.label;
+    for (const n of column ?? []) if (label === n) label = undefined;
+    else if (label?.startsWith(`${n} · `)) label = label.slice(n.length + 3);
+    return <LegChip key={k} mode={l.mode} state={l.state} readOnly={readOnly} onMode={(m) => onLegMode?.(k, m)} from={l.from} to={l.to} label={label} buffer={l.buffer} onBuffer={readOnly || !onBuffer ? undefined : (b) => onBuffer(k, b)} />;
   });
 }
 
@@ -822,14 +826,18 @@ function SplitColumns({ columns, render }: { columns: { who: string[]; items: It
     // No mouse drag or wheel here: the cards inside are draggable and the page must still scroll over them
     <ChipScroller dragScroll={false} wheelScroll={false} innerClassName="flex items-start gap-2 snap-x" labels={{ prev: "Earlier branch", next: "Later branch" }}>
       {columns.map((c) => (
-        <div key={c.who.join("|")} className="w-[min(380px,86%)] shrink-0 snap-start min-w-0 rounded-xl border border-dashed border-line p-2">
+        // Left padding leaves room for the cards' drag handles, which hang left of the pin
+        <div key={c.who.join("|")} className="w-[min(380px,86%)] shrink-0 snap-start min-w-0 rounded-xl border border-dashed border-line py-2 pr-2 pl-6">
           <p className="mb-1 text-[11px] font-bold tracking-wider text-muted uppercase">{c.who.join(", ")}</p>
-          {c.items.map(render)}
+          <ColumnWhoCtx.Provider value={c.who}>{c.items.map(render)}</ColumnWhoCtx.Provider>
         </div>
       ))}
     </ChipScroller>
   );
 }
+
+/** The people a split-day column belongs to: legs inside it drop their name (the column already says it). */
+const ColumnWhoCtx = createContext<string[] | undefined>(undefined);
 
 /** "Manish, Nishi & Arshiya" */
 function listNames(names: string[] = []) {
