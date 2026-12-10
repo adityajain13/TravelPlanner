@@ -569,6 +569,9 @@ function useFolded(name: string): [boolean, () => void] {
   return [folded, toggle];
 }
 
+/** An open section's header row sticks under the tab bar while its list scrolls by. */
+const stickyRow = (folded: boolean) => (folded ? "mb-2 flex items-center justify-between" : "sticky top-[var(--tabs-h,0px)] z-20 -mx-5 mb-2 flex items-center justify-between bg-bg/95 px-5 py-2 backdrop-blur");
+
 function FoldHeading({ title, count, folded, onToggle }: { title: string; count: number; folded: boolean; onToggle: () => void }) {
   return (
     <button onClick={onToggle} aria-expanded={!folded} className="flex items-center gap-1.5 font-display text-lg hover:text-accent">
@@ -607,7 +610,7 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
   return (
     <>
       <section>
-        <div className="mb-2 flex items-center justify-between">
+        <div className={stickyRow(folded)}>
           <h3>
             <FoldHeading title="Receipts" count={receipts.length} folded={folded} onToggle={toggle} />
           </h3>
@@ -775,7 +778,7 @@ function ExpensesSection({
   const dayNo = (d: string) => daysBetween(state.meta.startDate, state.meta.endDate).indexOf(d) + 1;
   return (
     <section>
-      <div className="mb-2 flex items-center justify-between">
+      <div className={stickyRow(folded)}>
         <h3>
           <FoldHeading title="Expenses" count={bigLines.length} folded={folded} onToggle={toggle} />
         </h3>

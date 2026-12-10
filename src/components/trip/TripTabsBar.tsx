@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type * as Y from "yjs";
 import { Eye } from "lucide-react";
 import type { SectionTarget } from "../SectionPicker";
@@ -55,9 +55,19 @@ export function TripTabsBar({
   /** PROTOTYPE (proto/trip-focus): the sidebar does tabs and days on wide screens */
   hideNavOnWide?: boolean;
 }) {
-  // Tabs + day jump chips stay pinned while the plan scrolls
+  // Tabs + day jump chips stay pinned while the plan scrolls; their height is --tabs-h, for second-level sticky headers
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bar.current;
+    if (!el) return;
+    const set = () => document.documentElement.style.setProperty("--tabs-h", `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <div className={`sticky top-0 z-30 border-b border-line bg-bg/95 px-5 backdrop-blur ${hideNavOnWide && checked.size === 0 ? "lg:hidden" : ""}`}>
+    <div ref={bar} className={`sticky top-0 z-30 border-b border-line bg-bg/95 px-5 backdrop-blur ${hideNavOnWide && checked.size === 0 ? "lg:hidden" : ""}`}>
       {checked.size > 0 && (
         <SelectionBar
           doc={doc}
