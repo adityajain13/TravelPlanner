@@ -103,37 +103,71 @@ export async function saveRegion(tripId: string, b: BBox, onProgress: (p: Progre
   const p: Progress = { done: 0, total: jobs.length, bytes: 0 };
   onProgress({ ...p });
   let next = 0;
-  let failed = 0;
+  // Why tiles failed, by HTTP status ("network" when the request never got an answer)
+  const failures = new Map<string, number>();
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-  async function worker() {
-    while (next < jobs.length && !signal.aborted) {
-      const [url, cache] = jobs[next++];
+  /** One tile: up to 3 tries, backing off when the server is busy or the connection drops. */
+  async function fetchOne(url: string, cache: Cache): Promise<string | null> {
+    let why = "network";
+    for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
+      if (attempt) await wait(why === "429" ? 2000 * attempt : 600 * attempt);
       try {
-        if (!(await cache.match(url))) {
-          const res = await fetch(url, { signal });
-          if (res.ok) {
-            const blob = await res.blob();
-            p.bytes += blob.size;
-            const headers = new Headers(res.headers);
-            headers.delete("vary"); // a Vary header could make the service worker's cache lookup miss
-            await cache.put(url, new Response(blob, { headers }));
-          } else if (res.status !== 204 && res.status !== 404) failed++;
+        const res = await fetch(url, { signal });
+        if (res.ok) {
+          const blob = await res.blob();
+          p.bytes += blob.size;
+          const headers = new Headers(res.headers);
+          headers.delete("vary"); // a Vary header could make the service worker's cache lookup miss
+          await cache.put(url, new Response(blob, { headers }));
+          return null;
         }
+        if (res.status === 204 || res.status === 404) return null; // empty sea/sky tiles
+        why = String(res.status);
+        if (res.status === 401 || res.status === 403) return why; // retrying won't help
       } catch {
-        if (signal.aborted) return;
-        failed++;
+        if (signal.aborted) return null;
+        why = "network";
       }
+    }
+    return why;
+  }
+
+  // Stop early when it's clearly not working (nothing saves, or the key is refused) instead of grinding through thousands
+  let ok = 0;
+  let giveUp = false;
+  const failedSoFar = () => [...failures.values()].reduce((a, n) => a + n, 0);
+  async function worker() {
+    while (next < jobs.length && !signal.aborted && !giveUp) {
+      const [url, cache] = jobs[next++];
+      const why = (await cache.match(url)) ? null : await fetchOne(url, cache); // already saved counts as done
+      if (why) failures.set(why, (failures.get(why) ?? 0) + 1);
+      else ok++;
+      if (why === "401" || why === "403" || (failedSoFar() >= 30 && failedSoFar() > ok * 3)) giveUp = true;
       p.done++;
       if (p.done % 25 === 0 || p.done === p.total) onProgress({ ...p });
     }
   }
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 6 }, worker));
   if (signal.aborted) throw new DOMException("Cancelled", "AbortError");
-  if (failed > jobs.length * 0.05) throw new Error(`${failed} tiles failed — check your connection and try again`);
+  const failed = [...failures.values()].reduce((a, n) => a + n, 0);
+  if (giveUp || failed > jobs.length * 0.02) throw new Error(downloadError(failures, giveUp ? jobs.length - ok : failed, jobs.length));
 
   const row: RegionRow = { tripId, bbox: b, maxZoom, tiles: urls.length, bytes: p.bytes, savedAt: Date.now() };
   await db.regions.put(row);
   return row;
+}
+
+/** What went wrong, in words, and what to do; the saved tiles are kept, so a retry only fetches the rest. */
+function downloadError(failures: Map<string, number>, failed: number, total: number): string {
+  const top = [...failures].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "network";
+  const got = `Saved ${(total - failed).toLocaleString()} of ${total.toLocaleString()}.`;
+  const resume = "Tap again to fetch the rest; what's saved is kept.";
+  if (top === "network") return navigator.onLine ? `The connection kept dropping while downloading. ${got} ${resume}` : `You went offline while downloading. ${got} Connect and tap again; what's saved is kept.`;
+  if (top === "429") return `The map server is limiting downloads right now. ${got} Wait a minute, then ${resume.toLowerCase()}`;
+  if (top === "401" || top === "403") return `The map server refused the map key (HTTP ${top}), so nothing more can download. The key may need this address allowed in Protomaps.`;
+  if (top.startsWith("5")) return `The map server is having problems (HTTP ${top}). ${got} Try again later; what's saved is kept.`;
+  return `${failed.toLocaleString()} map pieces failed (HTTP ${top}). ${got} ${resume}`;
 }
 
 export const formatBytes = (n: number) =>

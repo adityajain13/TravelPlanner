@@ -56,6 +56,8 @@ html,
 body,
 #root {
   height: 100%;
+  /* Nothing may push the page sideways on a phone (clip, not hidden: sticky headers keep working) */
+  overflow-x: clip;
 }
 
 body {

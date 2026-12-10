@@ -54,7 +54,7 @@ export function OfflineMapButton({ tripId, state }: { tripId: string; state: Tri
   }
 
   return (
-    <div className="flex items-center gap-2 whitespace-nowrap">
+    <div className="relative flex items-center gap-2 whitespace-nowrap">
       {region && !stale ? (
         <button onClick={start} className={`${pill} bg-accent/15 text-accent hover:bg-accent/25`} title="Re-download">
           <CircleCheck className="size-3.5" /> <span className="max-sm:hidden">Map saved offline</span>
@@ -71,7 +71,21 @@ export function OfflineMapButton({ tripId, state }: { tripId: string; state: Tri
           <span className="max-sm:hidden">{stale ? "Update offline map" : "Save map offline"}</span>
         </button>
       )}
-      {error && <span className="max-w-40 truncate text-xs text-danger" title={error}>{error}</span>}
+      {/* The error opens under the button as a small card (it never widens the tab bar) */}
+      {error && (
+        <div role="alert" className="absolute top-full right-0 z-40 mt-2 w-[min(18rem,calc(100vw-2rem))] rounded-xl border border-danger/40 bg-surface p-3 text-[13px] whitespace-normal text-fg shadow-xl">
+          <p className="font-semibold text-danger">Couldn't save the whole map</p>
+          <p className="mt-1 text-muted">{error}</p>
+          <div className="mt-2 flex justify-end gap-2">
+            <button onClick={() => setError(null)} className="rounded-full px-3 py-1 text-muted hover:text-fg">
+              Dismiss
+            </button>
+            <button onClick={start} className="rounded-full bg-accent px-3 py-1 font-semibold text-on-accent">
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
