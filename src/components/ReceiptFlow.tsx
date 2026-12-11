@@ -833,8 +833,8 @@ const stopDate = (s?: Item) => (s?.section.startsWith("day:") ? s.section.slice(
 const clampDate = (d: string, state: TripState) => (d < state.meta.startDate ? state.meta.startDate : d > state.meta.endDate ? state.meta.endDate : d);
 
 /**
- * The camera button: a label around a hidden file input, so the phone's camera opens straight
- * from the tap (a programmatic click wouldn't count as one on iOS).
+ * The camera button: a label around a hidden file input (a programmatic click wouldn't count as a tap on iOS).
+ * No `capture`: the phone offers the camera and the photo library, so a receipt shot earlier works too.
  */
 export function ReceiptButton({ onFile, className = "", children, title = "Scan a receipt" }: { onFile: (f: File) => void; className?: string; children?: React.ReactNode; title?: string }) {
   return (
@@ -842,7 +842,6 @@ export function ReceiptButton({ onFile, className = "", children, title = "Scan 
       <input
         type="file"
         accept="image/*"
-        capture="environment"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
