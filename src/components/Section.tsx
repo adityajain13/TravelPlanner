@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -58,6 +58,8 @@ interface Props {
   searchContext?: string;
   onLegMode?: (itemId: string, mode: TravelMode) => void;
   onLegBuffer?: (legId: string, min: number | undefined) => void;
+  /** First paint only: show the header and leave room; the stops render a moment later. */
+  deferred?: boolean;
   onChipClick?: (r: Reservation) => void;
   selectedId: string | null;
   near?: [number, number];
@@ -144,7 +146,19 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
   const [menuAt, setMenuAt] = useState<GapKey | null>(null);
   const [subEditing, setSubEditing] = useState(false);
   const canInsert = !p.readOnly && info.key !== "orphan";
-  const { dropRef: setNodeRef, isOver } = p;
+  const { dropRef, isOver } = p;
+  // A day painted as a placeholder (p.deferred) fills in as soon as it comes near the screen, however it got
+  // there (scroll, a restored position, a jump from the day chips), without waiting for the idle fill-in
+  const secEl = useRef<HTMLElement | null>(null);
+  const setNodeRef = useCallback((n: HTMLElement | null) => ((secEl.current = n), dropRef(n)), [dropRef]);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!p.deferred || near || !secEl.current) return;
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setNear(true), { rootMargin: "400px 0px" });
+    io.observe(secEl.current);
+    return () => io.disconnect();
+  }, [p.deferred, near]);
+  const deferred = p.deferred && !near;
   const placeCount = info.items.filter((i) => i.kind === "place").length;
   const dayTravel = dayTravelText(p.legs);
   const chipsAt = placeChips(p.chips ?? [], info.items);
@@ -247,6 +261,10 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
           onFocus={p.onFocus}
         />
         {split && p.onViewing && <WhoChips people={people} viewing={p.viewing} onViewing={p.onViewing} />}
+        {/* Not painted yet (see ItineraryDays): the space its stops will take, so scrolling stays put */}
+        {deferred ? (
+          <div aria-hidden style={{ height: info.items.length * 132 + (chipsAt.size ? 90 : 40) }} />
+        ) : (<>
 
         {chipsAt.get(0) &&
           (() => {
@@ -315,6 +333,7 @@ function SectionView(props: Props & { dropRef: (el: HTMLElement | null) => void;
             {info.key !== "orphan" && !p.readOnly && <AddRow near={p.near} countryCode={p.countryCode} onAddPlace={p.onAddPlace} onAddNote={p.onAddNote} onAddChecklist={p.onAddChecklist} />}
           </div>
         )}
+        </>)}
       </section>
     </HotelCtx.Provider>
     </LegBufferCtx.Provider>

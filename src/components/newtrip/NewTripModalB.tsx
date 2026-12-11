@@ -1,11 +1,14 @@
 // New-trip pop-up: form and inline calendar on the left, globe on the right.
 // Phones: a plain full-screen form, no map.
+import { Suspense, lazy } from "react";
 import { X } from "lucide-react";
 import { DestinationField } from "./DestinationField";
-import { GlobeView } from "./GlobeView";
 import { InlineRangeCalendar } from "./InlineRangeCalendar";
 import { useNewTrip } from "./useNewTrip";
 import { inputCls } from "../ui";
+
+// The globe pulls in MapLibre: load it with the dialog, not with the app
+const GlobeView = lazy(() => import("./GlobeView").then((m) => ({ default: m.GlobeView })));
 
 export function NewTripModalB({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const t = useNewTrip();
@@ -48,7 +51,9 @@ export function NewTripModalB({ onClose, onCreated }: { onClose: () => void; onC
           </div>
         </div>
         <div className="relative hidden flex-1 border-l border-line bg-bg md:block">
-          <GlobeView place={t.dest.place} preview={t.preview} />
+          <Suspense fallback={null}>
+            <GlobeView place={t.dest.place} preview={t.preview} />
+          </Suspense>
         </div>
       </form>
     </div>

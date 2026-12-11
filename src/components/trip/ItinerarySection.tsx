@@ -13,7 +13,7 @@ import type { PlanContext, PlanSection } from "./types";
 const NO_CHIPS: ReturnType<typeof dayChips> = [];
 
 /** One day or list in the itinerary: the "+" add rows around it and the section itself. */
-export function ItinerarySection({ c, s, si }: { c: PlanContext; s: PlanSection; si: number }) {
+export function ItinerarySection({ c, s, si, deferred }: { c: PlanContext; s: PlanSection; si: number; deferred?: boolean }) {
   const {
     doc,
     state,
@@ -47,6 +47,7 @@ export function ItinerarySection({ c, s, si }: { c: PlanContext; s: PlanSection;
       {si === 0 && s.kind !== "list" && !readOnly && <AddSection onAdd={(t) => addSection(doc, t)} />}
       <GotItContext.Provider value={readOnly ? null : (r) => patchReservation(doc, r.id, { changedAt: undefined, lastChanges: undefined })}>
       <Section
+        deferred={deferred}
         info={s}
         focused={focus === s.key}
         selectedId={selectedId}

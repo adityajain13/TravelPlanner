@@ -1,14 +1,18 @@
-import { Suspense, lazy, type ReactNode } from "react";
+import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 import { PanelLeft } from "lucide-react";
 import type { DayFrame, ItineraryData, PlanSection, TripView, TripPin } from "./types";
 import type { Item } from "../../lib/trips";
 import type { Theme } from "../../lib/theme";
 import type { WalkArea } from "../../hooks/useWalkAreas";
-// MapLibre is the heaviest dependency; load it after the plan panel is on screen.
-// Start fetching the (large) map chunk as soon as the trip page loads, in parallel with the
-// trip's own data, instead of only once the page has rendered
-const tripMapChunk = import("../TripMap");
-const TripMap = lazy(() => tripMapChunk.then((m) => ({ default: m.TripMap })));
+// MapLibre is the heaviest dependency. Desktop shows the map beside the plan, so fetch it right away,
+// in parallel with the trip's data. A phone shows the plan first and the map behind a button: fetch it
+// once the page is idle, and only start it the first time the map is opened.
+const isPhone = () => window.matchMedia("(max-width: 767px)").matches;
+let tripMapChunk: Promise<typeof import("../TripMap")> | null = null;
+const loadTripMap = () => (tripMapChunk ??= import("../TripMap"));
+if (!isPhone()) loadTripMap();
+else (window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 2000)))(() => void loadTripMap(), { timeout: 4000 });
+const TripMap = lazy(() => loadTripMap().then((m) => ({ default: m.TripMap })));
 
 /** The map side: the hide / show itinerary button and the map itself. Overlays go in as children. */
 export function MapPane({
@@ -60,6 +64,17 @@ export function MapPane({
   held?: [number, number] | null;
   children?: ReactNode;
 }) {
+  // Phones: mount the map once it's first shown, then keep it (switching back is instant)
+  const [shown, setShown] = useState(() => !isPhone() || mobileView !== "plan");
+  useEffect(() => {
+    if (mobileView !== "plan") setShown(true);
+  }, [mobileView]);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const on = () => !mq.matches && setShown(true);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
   return (
     <main className={`relative min-h-0 flex-1 ${mobileView === "plan" ? "max-md:hidden" : ""}`}>
       {/* Hide / show the itinerary (desktop) for a full-width map */}
@@ -73,7 +88,7 @@ export function MapPane({
         {planHidden && <span>Itinerary</span>}
       </button>
       <Suspense fallback={<div className="h-full w-full bg-surface-2" />}>
-        <TripMap
+        {shown && <TripMap
           pins={flights.pins.length ? [...view.pins, ...flights.pins] : view.pins}
           routes={flights.arcs.length && flightPaths !== "hide" ? [...flights.arcs, ...routes] : routes}
           selectedId={selectedId}
@@ -90,7 +105,7 @@ export function MapPane({
           walkAreas={walkAreas}
           onHold={onHold}
           held={held}
-        />
+        />}
       </Suspense>
       {children}
     </main>

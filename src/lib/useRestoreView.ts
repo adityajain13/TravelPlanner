@@ -26,12 +26,16 @@ function selectorFor(el: Element): string | undefined {
   return res ? `[data-res="${CSS.escape(res)}"]` : undefined;
 }
 
-/** The first anchor whose bottom is below the top of the scroll box. */
+/**
+ * The anchor at the top of the scroll box: one hit test just under the sticky bars, then up to its card.
+ * (Measuring every card from the top instead forces layout of all the days the browser skips off-screen.)
+ */
 function firstVisible(box: HTMLElement) {
-  const top = box.getBoundingClientRect().top;
-  for (const el of box.querySelectorAll(ANCHORS)) {
-    const r = el.getBoundingClientRect();
-    if (r.height && r.bottom > top + 1) return { el, offset: r.top - top };
+  const b = box.getBoundingClientRect();
+  const sticky = box.querySelector<HTMLElement>(".sticky")?.offsetHeight ?? 0;
+  for (const dy of [sticky + 8, sticky + 48, sticky + 120]) {
+    const hit = document.elementFromPoint(b.left + b.width / 2, b.top + dy)?.closest(ANCHORS);
+    if (hit && box.contains(hit)) return { el: hit, offset: hit.getBoundingClientRect().top - b.top };
   }
   return undefined;
 }
@@ -45,6 +49,7 @@ export function useRestoreView<T extends string>(tripId: string | undefined, tab
   const restored = useRef(false);
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  const openedAt = useRef<T | null>(null);
 
   // Restore once, when the page first has its content
   useEffect(() => {
@@ -116,14 +121,19 @@ export function useRestoreView<T extends string>(tripId: string | undefined, tab
     };
     const onScroll = () => {
       clearTimeout(timer);
-      timer = setTimeout(save, 250);
+      timer = setTimeout(save, 400);
     };
     const onHide = () => document.visibilityState === "hidden" && save();
     el.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("pagehide", save);
     document.addEventListener("visibilitychange", onHide);
-    save();
+    // No save on open (nothing's moved yet, and measuring then forces a layout of the whole plan mid-load):
+    // the first scroll, a tab change or putting the page away saves it
+    let tabSave: ReturnType<typeof setTimeout> | undefined;
+    if (openedAt.current === null) openedAt.current = tab;
+    else tabSave = setTimeout(save, 600);
     return () => {
+      clearTimeout(tabSave);
       clearTimeout(timer);
       el.removeEventListener("scroll", onScroll);
       window.removeEventListener("pagehide", save);

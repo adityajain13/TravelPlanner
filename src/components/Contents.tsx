@@ -201,21 +201,42 @@ function useScrollSpy(ref: RefObject<HTMLDivElement | null>, tab: Tab) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let raf = 0;
-    const update = () => {
-      raf = 0;
-      const top = el.getBoundingClientRect().top + 140;
+    // "Passed" = the target's top is above a line ~15% into the panel (just under the sticky bars). The browser
+    // reports that through an IntersectionObserver on the band from far above down to that line, so neither
+    // scrolling nor setting up ever measures (and so forces a layout of) the page.
+    const SEL = "[id^='sec-'], [id^='res-']";
+    const passed = new Set<Element>();
+    const pick = () => {
       let cur: string | null = null;
-      for (const t of el.querySelectorAll<HTMLElement>("[id^='sec-'], [id^='res-']")) {
-        if (t.getBoundingClientRect().top <= top) cur = t.id;
-        else break;
-      }
+      for (const t of el.querySelectorAll(SEL)) if (passed.has(t)) cur = t.id;
       setActive(cur ?? (tab === "budget" ? "budget-top" : null));
     };
-    const onScroll = () => (raf ||= requestAnimationFrame(update));
-    update();
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => (el.removeEventListener("scroll", onScroll), cancelAnimationFrame(raf));
+    let io: IntersectionObserver | null = null;
+    const watch = () => {
+      io?.disconnect();
+      passed.clear();
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) e.isIntersecting ? passed.add(e.target) : passed.delete(e.target);
+          pick();
+        },
+        { root: el, rootMargin: "100000px 0px -85% 0px" },
+      );
+      for (const t of el.querySelectorAll(SEL)) io.observe(t);
+    };
+    watch();
+    // New days/groups appear (tab switch, edits): observe again
+    let queued = 0;
+    const again = () => (queued ||= requestAnimationFrame(() => ((queued = 0), watch())));
+    const mo = new MutationObserver((muts) => {
+      if (muts.some((m) => [...m.addedNodes, ...m.removedNodes].some((n) => n instanceof Element && (n.matches(SEL) || n.querySelector(SEL))))) again();
+    });
+    mo.observe(el, { childList: true, subtree: true });
+    return () => {
+      io?.disconnect();
+      mo.disconnect();
+      cancelAnimationFrame(queued);
+    };
   }, [ref, tab]);
   return active;
 }

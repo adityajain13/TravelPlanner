@@ -1,4 +1,5 @@
-import type { Dispatch, SetStateAction } from "react";
+import { startTransition, useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import { todayISO } from "../../lib/dates";
 import { DndContext, DragOverlay, closestCorners, type DragEndEvent, type DragStartEvent } from "@dnd-kit/core";
 import { ItemCardDragPreview } from "../ItemCard";
 import { ORPHAN } from "../../lib/itinerary";
@@ -30,6 +31,22 @@ export function ItineraryDays({
 }) {
   const { doc, state, view, timed, readOnly, viewing, chipsByDay } = c;
   const sectionOf = (itemId: string) => view.sections.find((s) => s.items.some((i) => i.id === itemId));
+
+  // First paint: only the days you land on (today mid-trip, else the first ones) get their stops; the rest
+  // paint as headers with room for them and fill in once the browser is idle, so the trip opens without
+  // building every card of every day first
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const run = () => startTransition(() => setFull(true));
+    if (window.requestIdleCallback) {
+      const id = window.requestIdleCallback(run, { timeout: 600 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(run, 200);
+    return () => clearTimeout(id);
+  }, []);
+  const at = Math.max(0, timed.sections.findIndex((s) => s.key === `day:${todayISO()}`));
+  const eager = (si: number) => full || si === at || si === at + 1;
 
   // While a stop is dragged, the route rows and "+" buttons between cards stay put while the cards
   // slide, so they'd sit on top of them: hide them (keeping their space) until the drop
@@ -79,7 +96,7 @@ export function ItineraryDays({
 
   return (
     <DndContext sensors={readOnly ? [] : sensors} collisionDetection={closestCorners} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => (dragMode(false), setDragging(null))}>
-      {timed.sections.map((s, si) => (only && s.key !== only ? null : <ItinerarySection key={s.key} c={c} s={s} si={only ? si + 1 : si} />))}
+      {timed.sections.map((s, si) => (only && s.key !== only ? null : <ItinerarySection key={s.key} c={c} s={s} si={only ? si + 1 : si} deferred={!only && !eager(si)} />))}
       <DragOverlay>
         {dragging && (
           <ItemCardDragPreview
