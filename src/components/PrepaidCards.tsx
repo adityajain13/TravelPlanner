@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import type * as Y from "yjs";
 import { ChevronDown, Pencil, Plus, Trash2, WalletCards } from "lucide-react";
-import { addWallet, removeExpense, removeWallet, saveExpense, updateWallet, type Expense, type TripState, type Wallet } from "../lib/trips";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { addWallet, removeExpense, removeWallet, saveExpense, updateWallet, walletsOf, type Expense, type TripState, type Wallet } from "../lib/trips";
 import { travelersOf, walletSummary, type WalletSummary } from "../lib/budget";
 import { formatMoney } from "../lib/fx";
 import { formatShort, todayISO } from "../lib/dates";
 import { askConfirm } from "./ConfirmDialog";
 import { CurrencySelect } from "./CurrencySelect";
 import { DateField } from "./DatePicker";
+import { CountUp, SaveLabel, shake, useSaveState, WhyButton } from "./motion";
 import { Chips, PeopleChips, type ChipOption } from "./Pickers";
 
 const pill = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`;
@@ -26,6 +28,16 @@ export function WalletChips({ wallets, value, onPick }: { wallets: Wallet[]; val
   const label = (w: Wallet) => (wallets.filter((x) => x.name === w.name).length > 1 ? `${w.owner}'s ${w.name}` : w.name);
   const options: ChipOption<string | undefined>[] = [{ key: undefined, label: "Card / cash" }, ...wallets.map((w) => ({ key: w.id, label: label(w) }))];
   return <Chips label="Paid with" options={options} isOn={(k) => (k === undefined ? !value : value === k)} onPick={(k) => onPick(wallets.find((w) => w.id === k))} />;
+}
+
+/** A list that slides its items into place when they're added, removed or reordered. Keeps the element and classes it's given. */
+function AnimatedList({ className, children, ...rest }: HTMLAttributes<HTMLUListElement> & { children: ReactNode }) {
+  const [ref] = useAutoAnimate<HTMLUListElement>();
+  return (
+    <ul ref={ref} className={className} {...rest}>
+      {children}
+    </ul>
+  );
 }
 
 /** Budget → Prepaid cards: each card's balance, its top-ups and spending, and the top-up / set-balance actions. */
@@ -55,13 +67,13 @@ export function PrepaidCards({ doc, state, readOnly, convert }: { doc: Y.Doc; st
       )}
       {adding && <AddCardForm doc={doc} state={state} onDone={() => setAdding(false)} />}
       {cards.length > 0 && (
-        <ul className="space-y-2">
+        <AnimatedList className="space-y-2">
           {cards.map((c) => (
             <li key={c.id}>
               <CardRow doc={doc} state={state} card={c} tripCur={tripCur} readOnly={readOnly} />
             </li>
           ))}
-        </ul>
+        </AnimatedList>
       )}
     </section>
   );
@@ -73,16 +85,20 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
   const [owner, setOwner] = useState(travelers[0]);
   const [currency, setCurrency] = useState(looksJapanese(state) ? "JPY" : (state.meta.currency ?? "CAD"));
   const [err, setErr] = useState("");
+  const saver = useSaveState();
+  const nameRef = useRef<HTMLInputElement>(null);
+  // Why Save is off (the button says it)
+  const why = !name.trim() ? "Give the card a name" : false;
 
   const save = () => {
     if (!name.trim()) return setErr("Name the card");
-    if (!addWallet(doc, { name, owner, currency })) return setErr(`${owner} already has a card called ${name.trim()} on this trip`);
-    onDone();
+    if (walletsOf(state.meta).some((x) => x.name === name.trim() && x.owner === owner)) return setErr(`${owner} already has a card called ${name.trim()} on this trip`);
+    void saver.run(() => addWallet(doc, { name, owner, currency }), onDone);
   };
 
   return (
     <form onSubmit={(e) => (e.preventDefault(), save())} className="mb-3 space-y-3 rounded-2xl border border-line bg-surface p-4">
-      <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
+      <input ref={nameRef} value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
       <div>
         <p className="mb-1.5 text-xs text-muted">Whose card</p>
         <PeopleChips people={travelers} isOn={(t) => t === owner} onPick={(t) => t && setOwner(t)} />
@@ -96,7 +112,17 @@ function AddCardForm({ doc, state, onDone }: { doc: Y.Doc; state: TripState; onD
         <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button disabled={!name.trim()} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Add card</button>
+        <WhyButton
+          type="submit"
+          reason={why}
+          disabled={saver.state !== "idle"}
+          onPointerDown={() => {
+            if (why) shake(nameRef.current);
+          }}
+          className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent aria-disabled:opacity-40 disabled:opacity-60"
+        >
+          <SaveLabel state={saver.state}>Add card</SaveLabel>
+        </WhyButton>
       </div>
     </form>
   );
@@ -119,7 +145,7 @@ function CardRow({ doc, state, card, tripCur, readOnly }: { doc: Y.Doc; state: T
   const toggle = (m: "topup" | "balance") => setMode(mode === m ? null : m);
 
   return (
-    <div className="rounded-2xl border border-line bg-surface p-4">
+    <div data-spot className="rounded-2xl border border-line bg-surface p-4">
       <div className="flex items-start justify-between gap-2">
         <p className="min-w-0 truncate text-sm font-semibold">
           {card.name} <span className="font-normal text-muted">· {card.owner}'s</span>
@@ -131,7 +157,9 @@ function CardRow({ doc, state, card, tripCur, readOnly }: { doc: Y.Doc; state: T
         )}
       </div>
       {editing && <EditCardForm doc={doc} state={state} card={card} onDone={() => setEditing(false)} />}
-      <p className="font-display text-3xl tabular-nums">{formatMoney(card.balance, cur)}</p>
+      <p className="font-display text-3xl tabular-nums">
+        <CountUp value={card.balance} format={(x) => formatMoney(x, cur)} />
+      </p>
       <p className="mt-1 text-xs text-muted tabular-nums">{stats}</p>
 
       {!readOnly && (
@@ -154,11 +182,11 @@ function CardRow({ doc, state, card, tripCur, readOnly }: { doc: Y.Doc; state: T
         </button>
       )}
       {history && (
-        <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+        <AnimatedList className="mt-2 divide-y divide-line rounded-xl border border-line">
           {rows.map((e) => (
             <CardRecord key={e.id} e={e} cur={cur} readOnly={readOnly} doc={doc} />
           ))}
-        </ul>
+        </AnimatedList>
       )}
       {!readOnly && used === 0 && (
         <button
@@ -181,18 +209,22 @@ function EditCardForm({ doc, state, card, onDone }: { doc: Y.Doc; state: TripSta
   const [currency, setCurrency] = useState(card.currency);
   const [err, setErr] = useState("");
   const used = card.topups.length + card.spends.length;
+  const saver = useSaveState();
+  const nameRef = useRef<HTMLInputElement>(null);
+  // Why Save is off (the button says it)
+  const why = !name.trim() ? "Give the card a name" : false;
 
   const save = () => {
     if (!name.trim()) return setErr("Name the card");
     if (name.trim() === card.name && owner === card.owner && currency === card.currency) return onDone();
-    if (!updateWallet(doc, card.id, { name, owner, currency })) return setErr(`${owner} already has a card called ${name.trim()} on this trip`);
-    onDone();
+    if (walletsOf(state.meta).some((x) => x.id !== card.id && x.name === name.trim() && x.owner === owner)) return setErr(`${owner} already has a card called ${name.trim()} on this trip`);
+    void saver.run(() => updateWallet(doc, card.id, { name, owner, currency }), onDone);
   };
 
   return (
     <form onSubmit={(e) => (e.preventDefault(), save())} className="mt-3 space-y-3 rounded-xl bg-surface-2 p-3">
       <p className="text-xs font-semibold text-muted">Edit card</p>
-      <input value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
+      <input ref={nameRef} value={name} onChange={(e) => (setName(e.target.value), setErr(""))} placeholder="e.g. Suica" aria-label="Card name" className={`${FIELD} w-full`} />
       <div>
         <p className="mb-1.5 text-xs text-muted">Whose card</p>
         <PeopleChips people={travelers} isOn={(t) => t === owner} onPick={(t) => t && setOwner(t)} />
@@ -207,7 +239,17 @@ function EditCardForm({ doc, state, card, onDone }: { doc: Y.Doc; state: TripSta
         <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button disabled={!name.trim()} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent">Save</button>
+        <WhyButton
+          type="submit"
+          reason={why}
+          disabled={saver.state !== "idle"}
+          onPointerDown={() => {
+            if (why) shake(nameRef.current);
+          }}
+          className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent aria-disabled:opacity-40 disabled:opacity-60"
+        >
+          <SaveLabel state={saver.state}>Save</SaveLabel>
+        </WhyButton>
       </div>
     </form>
   );
@@ -247,24 +289,31 @@ function TopUpForm({ doc, state, card, tripCur, onDone }: { doc: Y.Doc; state: T
   const [amount, setAmount] = useState<number>();
   const [charged, setCharged] = useState<number>();
   const [date, setDate] = useState<string | undefined>(today >= state.meta.startDate && today <= state.meta.endDate ? today : state.meta.startDate);
+  const saver = useSaveState();
+  const amountRef = useRef<HTMLInputElement>(null);
   const ok = amount != null && Number.isFinite(amount) && amount > 0;
   const rate = ok && amount && charged != null && charged > 0 && cur !== tripCur ? charged / amount : undefined;
+  // Why Top up is off (the button says it)
+  const why = ok ? false : "Enter how much was loaded";
 
   const save = () => {
     if (amount == null || !ok) return;
-    saveExpense(doc, {
-      walletKind: "topup",
-      wallet: card.id,
-      title: `${card.name} top-up`,
-      amount,
-      currency: cur,
-      ...(rate != null ? { charged, chargedCurrency: tripCur } : {}),
-      category: "transit",
-      paidBy: card.owner,
-      splitWith: [card.owner],
-      date,
-    });
-    onDone();
+    void saver.run(
+      () =>
+        saveExpense(doc, {
+          walletKind: "topup",
+          wallet: card.id,
+          title: `${card.name} top-up`,
+          amount,
+          currency: cur,
+          ...(rate != null ? { charged, chargedCurrency: tripCur } : {}),
+          category: "transit",
+          paidBy: card.owner,
+          splitWith: [card.owner],
+          date,
+        }),
+      onDone,
+    );
   };
 
   return (
@@ -272,6 +321,7 @@ function TopUpForm({ doc, state, card, tripCur, onDone }: { doc: Y.Doc; state: T
       <p className="text-xs font-semibold text-muted">Top up</p>
       <div className="flex items-center gap-2">
         <input
+          ref={amountRef}
           type="number"
           inputMode="decimal"
           step="any"
@@ -308,9 +358,17 @@ function TopUpForm({ doc, state, card, tripCur, onDone }: { doc: Y.Doc; state: T
           <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
             Cancel
           </button>
-          <button disabled={!ok} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-50">
-            Top up
-          </button>
+          <WhyButton
+            type="submit"
+            reason={why}
+            disabled={saver.state !== "idle"}
+            onPointerDown={() => {
+              if (why) shake(amountRef.current);
+            }}
+            className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent aria-disabled:opacity-50 disabled:opacity-60"
+          >
+            <SaveLabel state={saver.state}>Top up</SaveLabel>
+          </WhyButton>
         </div>
       </div>
     </form>
@@ -321,25 +379,32 @@ function TopUpForm({ doc, state, card, tripCur, onDone }: { doc: Y.Doc; state: T
 function BalanceForm({ doc, card, onDone }: { doc: Y.Doc; card: WalletSummary; onDone: () => void }) {
   const cur = card.currency;
   const [now, setNow] = useState<number>();
+  const saver = useSaveState();
+  const nowRef = useRef<HTMLInputElement>(null);
   const valid = now != null && Number.isFinite(now);
   // Positive: the card has less than the app says (taps that weren't logged)
   const gap = valid ? round2(card.balance - now) : undefined;
   const add = gap != null && gap > 0.005;
+  // Why Add difference is off (the button says it)
+  const why = add ? false : !valid ? "Enter what the card says" : gap! < -0.005 ? "Add the missing top-up first" : "Already matches the top-ups";
 
   const save = () => {
     if (!add || gap == null) return;
-    saveExpense(doc, {
-      walletKind: "adjust",
-      wallet: card.id,
-      title: `${card.name} · untracked taps`,
-      amount: gap,
-      currency: cur,
-      category: "transit",
-      paidBy: card.owner,
-      splitWith: [card.owner],
-      date: todayISO(),
-    });
-    onDone();
+    void saver.run(
+      () =>
+        saveExpense(doc, {
+          walletKind: "adjust",
+          wallet: card.id,
+          title: `${card.name} · untracked taps`,
+          amount: gap,
+          currency: cur,
+          category: "transit",
+          paidBy: card.owner,
+          splitWith: [card.owner],
+          date: todayISO(),
+        }),
+      onDone,
+    );
   };
 
   const hint =
@@ -356,6 +421,7 @@ function BalanceForm({ doc, card, onDone }: { doc: Y.Doc; card: WalletSummary; o
       <p className="text-xs font-semibold text-muted">What does the card say now?</p>
       <div className="flex items-center gap-2">
         <input
+          ref={nowRef}
           type="number"
           inputMode="decimal"
           step="any"
@@ -374,9 +440,17 @@ function BalanceForm({ doc, card, onDone }: { doc: Y.Doc; card: WalletSummary; o
         <button type="button" onClick={onDone} className="shrink-0 whitespace-nowrap rounded-full px-4 py-2 text-sm text-muted hover:text-fg">
           Cancel
         </button>
-        <button disabled={!add} className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent disabled:opacity-50">
-          Add difference
-        </button>
+        <WhyButton
+          type="submit"
+          reason={why}
+          disabled={saver.state !== "idle"}
+          onPointerDown={() => {
+            if (why && !valid) shake(nowRef.current);
+          }}
+          className="shrink-0 whitespace-nowrap rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent aria-disabled:opacity-50 disabled:opacity-60"
+        >
+          <SaveLabel state={saver.state}>Add difference</SaveLabel>
+        </WhyButton>
       </div>
     </form>
   );

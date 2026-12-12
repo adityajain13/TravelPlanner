@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
+import { shake, WhyButton } from "./motion";
 
 const PRESETS = ["Notes", "Restaurants", "Shopping list", "Packing list", "Things to try"];
 
@@ -8,6 +9,7 @@ export function AddSection({ onAdd }: { onAdd: (title: string) => void }) {
   const [open, setOpen] = useState(false);
   const [custom, setCustom] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
@@ -36,13 +38,23 @@ export function AddSection({ onAdd }: { onAdd: (title: string) => void }) {
           </div>
           <form onSubmit={(e) => (e.preventDefault(), add(custom))} className="mt-2 flex gap-1.5">
             <input
+              ref={inputRef}
               autoFocus
               value={custom}
               onChange={(e) => setCustom(e.target.value)}
               placeholder="Or name it…"
               className="min-w-0 flex-1 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[14px] outline-none focus:border-accent"
             />
-            <button disabled={!custom.trim()} className="rounded-lg bg-accent px-3 text-[13px] font-bold text-on-accent">Add</button>
+            <WhyButton
+              type="submit"
+              reason={!custom.trim() && "Type a name first"}
+              onPointerDown={() => {
+                if (!custom.trim()) shake(inputRef.current);
+              }}
+              className="rounded-lg bg-accent px-3 text-[13px] font-bold text-on-accent"
+            >
+              Add
+            </WhyButton>
           </form>
         </div>
       )}

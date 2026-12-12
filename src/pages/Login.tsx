@@ -1,9 +1,10 @@
 import { Logo } from "../components/Logo";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Mail, Users } from "lucide-react";
 import { api, useSession } from "../lib/api";
 import { inputCls } from "../components/ui";
+import { shake } from "../components/motion";
 
 export function Login() {
   const { status, setEmail } = useSession();
@@ -14,6 +15,8 @@ export function Login() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(params.get("expired") ? "That link expired or was already used." : null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const codeRef = useRef<HTMLInputElement>(null);
 
   // Invite link from a trip owner: show who it's for, sign in on a button press (link previews can't use it up)
   const inviteToken = params.get("invite");
@@ -50,6 +53,7 @@ export function Login() {
       setStep("code");
     } catch (err) {
       setError(navigator.onLine ? (err as Error).message : "You're offline");
+      shake(emailRef.current);
     } finally {
       setBusy(false);
     }
@@ -65,6 +69,7 @@ export function Login() {
     } catch (err) {
       setError((err as Error).message);
       setCode("");
+      shake(codeRef.current);
     } finally {
       setBusy(false);
     }
@@ -91,6 +96,8 @@ export function Login() {
       onEmailChange={setEmailInput}
       onCodeInput={onCodeInput}
       onBack={() => (setStep("email"), setCode(""))}
+      emailRef={emailRef}
+      codeRef={codeRef}
     />
   );
 }
@@ -109,6 +116,8 @@ function LoginCard({
   onEmailChange,
   onCodeInput,
   onBack,
+  emailRef,
+  codeRef,
 }: {
   step: "email" | "code";
   email: string;
@@ -122,6 +131,8 @@ function LoginCard({
   onEmailChange: (v: string) => void;
   onCodeInput: (raw: string) => void;
   onBack: () => void;
+  emailRef: RefObject<HTMLInputElement | null>;
+  codeRef: RefObject<HTMLInputElement | null>;
 }) {
   return (
     <div className="grid min-h-full place-items-center px-5 py-12">
@@ -133,9 +144,9 @@ function LoginCard({
         ) : inviteToken && !error ? (
           <Loader2 className="size-5 animate-spin text-muted" />
         ) : step === "email" ? (
-          <EmailStep email={email} busy={busy} onEmailChange={onEmailChange} onSubmit={onRequest} />
+          <EmailStep email={email} busy={busy} onEmailChange={onEmailChange} onSubmit={onRequest} inputRef={emailRef} />
         ) : (
-          <CodeStep code={code} busy={busy} onCodeInput={onCodeInput} onBack={onBack} onResend={() => onRequest()} />
+          <CodeStep code={code} busy={busy} onCodeInput={onCodeInput} onBack={onBack} onResend={() => onRequest()} inputRef={codeRef} />
         )}
 
         {error && <p className="text-sm text-danger">{error}</p>}
@@ -178,10 +189,11 @@ function InviteCard({ invite, busy, onAccept }: { invite: { email: string; title
 }
 
 /** Step 1: the email address to send a code to. */
-function EmailStep({ email, busy, onEmailChange, onSubmit }: { email: string; busy: boolean; onEmailChange: (v: string) => void; onSubmit: (e: React.FormEvent) => void }) {
+function EmailStep({ email, busy, onEmailChange, onSubmit, inputRef }: { email: string; busy: boolean; onEmailChange: (v: string) => void; onSubmit: (e: React.FormEvent) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <input
+        ref={inputRef}
         type="email"
         required
         autoFocus
@@ -199,10 +211,11 @@ function EmailStep({ email, busy, onEmailChange, onSubmit }: { email: string; bu
 }
 
 /** Step 2: the six-digit code, with a way back to the address and a resend. */
-function CodeStep({ code, busy, onCodeInput, onBack, onResend }: { code: string; busy: boolean; onCodeInput: (raw: string) => void; onBack: () => void; onResend: () => void }) {
+function CodeStep({ code, busy, onCodeInput, onBack, onResend, inputRef }: { code: string; busy: boolean; onCodeInput: (raw: string) => void; onBack: () => void; onResend: () => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
     <div className="space-y-3">
       <input
+        ref={inputRef}
         inputMode="numeric"
         autoComplete="one-time-code"
         autoFocus

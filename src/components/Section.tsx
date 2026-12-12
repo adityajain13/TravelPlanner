@@ -2,6 +2,7 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useRef, us
 import { memoLatest } from "../lib/memo";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { CopyText } from "./motion";
 import { BedDouble, Car, Check, ChevronDown, Clock, Columns3, Eye, ExternalLink, GitBranch, PenLine, ListChecks, MapPin, Pencil, Plus, ReceiptText, StickyNote, Trash2 } from "lucide-react";
 import type { Item, Reservation } from "../lib/trips";
 import { RES_ICON } from "./Reservations";
@@ -543,7 +544,16 @@ function BookingRows({
                     </div>
                     <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-sm text-muted">
                       <span className="shrink-0 [&>svg]:size-3.5">{RES_ICON[c.r.type]}</span>
-                      <span className="truncate">{[c.verb ?? c.label, c.people ? `${c.people} people` : "", ...[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter(Boolean))].map((x) => `#${x}`)].filter(Boolean).join(" · ")}</span>
+                      <span className="truncate">
+                        {[c.verb ?? c.label, c.people ? `${c.people} people` : ""].filter(Boolean).join(" · ")}
+                        {/* Confirmation numbers: tap to copy (handy at a check-in desk) */}
+                        {[...new Set((c.copies ?? [c.r]).map((x) => x.confirmation).filter((x): x is string => !!x))].map((x) => (
+                          <span key={x}>
+                            {" · "}
+                            <CopyText value={x}>#{x}</CopyText>
+                          </span>
+                        ))}
+                      </span>
                     </p>
                     <LiveLine r={c.r} className="text-[13px]" />
                     <UpdatedPill r={c.r} onGotIt={onGotIt} />
@@ -635,7 +645,7 @@ function SectionHeader(p: HeaderProps) {
   return (
     <>
       {/* The title row sticks under the tab bar while its day scrolls by; the details below it scroll away */}
-      <div className="sticky top-[var(--tabs-h,0px)] z-20 -mt-4 flex items-center gap-2 bg-bg/95 py-2.5 pr-3 pl-2 backdrop-blur">
+      <div className="sticky top-[calc(var(--tabs-h,0px)-1px)] z-20 -mt-4 flex items-center gap-2 bg-bg py-2.5 pr-3 pl-2">
         <button onClick={() => p.setOpen((o) => !o)} className="text-muted hover:text-fg" aria-label={p.open ? "Collapse" : "Expand"}>
           <ChevronDown className={`size-4 transition-transform ${p.open ? "" : "-rotate-90"}`} />
         </button>

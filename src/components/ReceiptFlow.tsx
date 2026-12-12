@@ -19,6 +19,7 @@ import { placeFromSuggestion } from "../lib/gmaps";
 import { bestIndex, clockOf, type PlanTimes } from "../lib/receiptStop";
 import { dayChips } from "../lib/dayChips";
 import { CategoryPicker, PeopleChips } from "./Pickers";
+import { SaveLabel, useSaveState, WhyButton, type SaveState } from "./motion";
 
 type Step = "reading" | "details" | "paid" | "split" | "items";
 
@@ -77,7 +78,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
   // The trip this receipt belongs to (its photo is stored under it), and the photo's JPEG until saved
   const { id: tripId } = useParams();
   const photo = useRef<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const saver = useSaveState();
   // The time printed on the receipt (the photo's time and "now" are fallbacks, see receiptClock)
   const [printedTime, setPrintedTime] = useState<string>();
   const receiptTime = useMemo(() => receiptClock(printedTime, file, date), [printedTime, file, date]);
@@ -210,15 +211,15 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
     }
   };
 
-  const save = async () => {
-    if (total == null || !Number.isFinite(total) || saving) return;
-    setSaving(true);
-    // Keep the photo with the receipt when it can be stored; offline or on failure it saves without one
-    const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
-    // The stop for the receipt goes into the day's plan, and the receipt is linked to it
-    const newId = addToPlan && canAdd && spotIndex != null && date ? addPlace(doc, `day:${date}`, placeNow, spotIndex, { destination: state.meta.destination, near: current?.near ?? state.meta.center }) : undefined;
-    saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, resId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.id });
-    onClose();
+  const save = () => {
+    if (total == null || !Number.isFinite(total) || saver.state !== "idle") return;
+    void saver.run(async () => {
+      // Keep the photo with the receipt when it can be stored; offline or on failure it saves without one
+      const photoId = photo.current && tripId ? await uploadReceiptPhoto(tripId, photo.current).then((x) => x.id, () => undefined) : undefined;
+      // The stop for the receipt goes into the day's plan, and the receipt is linked to it
+      const newId = addToPlan && canAdd && spotIndex != null && date ? addPlace(doc, `day:${date}`, placeNow, spotIndex, { destination: state.meta.destination, near: current?.near ?? state.meta.center }) : undefined;
+      saveReceipt(doc, { expense, people, r: photoId ? { ...r, photoId } : r, total, cur, cat, date, paidBy, itemId: newId ?? itemId, resId, split, evenWith, itemShares, charged: cardCharge, cardCur, wallet: card?.id });
+    }, onClose);
   };
 
   const stops = state.items.filter((i) => i.kind === "place" && !i.section.startsWith("draft:"));
@@ -254,7 +255,7 @@ export function ReceiptFlow({ doc, state, file, expense, stop, onClose }: Props)
         </div>
 
         {step !== "reading" && (
-          <StepFooter step={step} setStep={setStep} save={save} busy={saving} paidStep={paidStep} total={total} split={split} evenWith={evenWith} lineCount={r.items.length} unassigned={unassigned} saveMoney={saveMoney} />
+          <StepFooter step={step} setStep={setStep} save={save} saveState={saver.state} paidStep={paidStep} total={total} split={split} evenWith={evenWith} lineCount={r.items.length} unassigned={unassigned} saveMoney={saveMoney} />
         )}
       </div>
     </div>,
@@ -730,7 +731,12 @@ function ItemsStep({ r, people, costs, itemShares, unassigned, money, setItem }:
 }
 
 /** The bottom bar: the Next or Save button for the current step. */
-function StepFooter({ step, setStep, save, busy, paidStep, total, split, evenWith, lineCount, unassigned, saveMoney }: { step: Step; setStep: Setter<Step>; save: () => void; busy: boolean; paidStep: boolean; total: number | undefined; split: Receipt["split"]; evenWith: string[]; lineCount: number; unassigned: number; saveMoney: (n: number) => string }) {
+function StepFooter({ step, setStep, save, saveState, paidStep, total, split, evenWith, lineCount, unassigned, saveMoney }: { step: Step; setStep: Setter<Step>; save: () => void; saveState: SaveState; paidStep: boolean; total: number | undefined; split: Receipt["split"]; evenWith: string[]; lineCount: number; unassigned: number; saveMoney: (n: number) => string }) {
+  const busy = saveState !== "idle";
+  // Why the save is off: the button says it instead of sitting grey
+  const needWho = split === "even" && !evenWith.length ? "Pick who shares it" : false;
+  const needItems = !lineCount ? "Add a line first" : unassigned > 0 ? `${unassigned} ${unassigned > 1 ? "lines" : "line"} still unassigned` : false;
+  const saveLabel = `Save ${total != null ? saveMoney(total) : ""}`;
   return (
     <div className="border-t border-line p-4">
       {step === "details" && (
@@ -744,18 +750,23 @@ function StepFooter({ step, setStep, save, busy, paidStep, total, split, evenWit
         </button>
       )}
       {step === "split" && (
-        <button
-          disabled={busy || (split === "even" && !evenWith.length)}
-          onClick={() => (split === "items" ? setStep("items") : save())}
-          className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent disabled:opacity-50"
-        >
-          {split === "items" ? "Next: who had what" : busy ? "Saving…" : `Save ${total != null ? saveMoney(total) : ""}`}
-        </button>
+        <div className="[&>span]:w-full">
+          <WhyButton
+            reason={split === "items" ? false : needWho}
+            disabled={busy}
+            onClick={() => (split === "items" ? setStep("items") : save())}
+            className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent aria-disabled:opacity-50 disabled:opacity-60"
+          >
+            {split === "items" ? "Next: who had what" : <SaveLabel state={saveState}>{saveLabel}</SaveLabel>}
+          </WhyButton>
+        </div>
       )}
       {step === "items" && (
-        <button disabled={busy || unassigned > 0 || !lineCount} onClick={save} className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent disabled:opacity-50">
-          {busy ? "Saving…" : `Save ${total != null ? saveMoney(total) : ""}`}
-        </button>
+        <div className="[&>span]:w-full">
+          <WhyButton reason={needItems} disabled={busy} onClick={save} className="w-full rounded-xl bg-accent py-3 font-bold text-on-accent aria-disabled:opacity-50 disabled:opacity-60">
+            <SaveLabel state={saveState}>{saveLabel}</SaveLabel>
+          </WhyButton>
+        </div>
       )}
     </div>
   );

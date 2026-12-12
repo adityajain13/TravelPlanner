@@ -60,7 +60,8 @@ export function TripTabsBar({
   useEffect(() => {
     const el = bar.current;
     if (!el) return;
-    const set = () => document.documentElement.style.setProperty("--tabs-h", `${el.offsetHeight}px`);
+    // Exact (fractional) height: a rounded one leaves a sliver where the page shows through
+    const set = () => document.documentElement.style.setProperty("--tabs-h", `${el.getBoundingClientRect().height}px`);
     set();
     const ro = new ResizeObserver(set);
     ro.observe(el);

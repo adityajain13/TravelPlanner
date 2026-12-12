@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useContext, useEffect, useMemo, useRef, useState, type Dispatch, type HTMLAttributes, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { PlanTimesContext, ReceiptButton, ReceiptFlow } from "./ReceiptFlow";
 import { Menu } from "./Menu";
 import { askConfirm } from "./ConfirmDialog";
@@ -16,6 +16,18 @@ import { API } from "../lib/api";
 import { budgetLines, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
 import { PrepaidCards, WalletChips } from "./PrepaidCards";
 import { daysBetween, formatShort, todayISO } from "../lib/dates";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { CountUp, SaveLabel, shake, useSaveState, WhyButton } from "./motion";
+
+/** A list that slides its items into place when they're added, removed or reordered. Keeps the element and classes it's given. */
+function AnimatedList({ className, children, ...rest }: HTMLAttributes<HTMLUListElement> & { children: ReactNode }) {
+  const [ref] = useAutoAnimate<HTMLUListElement>();
+  return (
+    <ul ref={ref} className={className} {...rest}>
+      {children}
+    </ul>
+  );
+}
 
 export function BudgetPanel({ doc, state, readOnly, tripId }: { doc: Y.Doc; state: TripState; readOnly: boolean; tripId?: string }) {
   const currency = state.meta.currency ?? "CAD";
@@ -98,11 +110,13 @@ function BudgetSummary({
 }) {
   const pct = budget ? Math.min(100, (total / budget) * 100) : 0;
   return (
-    <section className="rounded-2xl border border-line bg-surface p-4">
+    <section data-spot className="rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs tracking-wide text-muted uppercase">Spent</p>
-          <p className="font-display text-3xl">{formatMoney(total, currency)}</p>
+          <p className="font-display text-3xl">
+            <CountUp value={total} format={(x) => formatMoney(x, currency)} />
+          </p>
         </div>
         <div className="flex min-w-0 items-center gap-2 text-sm max-sm:w-full">
           <span className="text-muted">Budget</span>
@@ -374,21 +388,28 @@ function PaymentForm({
   const [method, setMethod] = useState<string | undefined>();
   const n = Number(value);
   const ok = !!payer && !!payee && payer !== payee && n > 0 && !!date;
+  const saver = useSaveState();
+  const amountRef = useRef<HTMLInputElement>(null);
+  // Why Save is off (the button says it)
+  const why = !payer || !payee ? "Pick who paid and who got it" : payer === payee ? "Payer and receiver must be different" : !(n > 0) ? "Enter an amount" : !date ? "Pick a date" : false;
 
   const save = () => {
     if (!ok) return;
-    saveExpense(doc, {
-      kind: "payment",
-      title: `${payer} paid ${payee}`,
-      amount: n,
-      currency,
-      category: "other",
-      date,
-      paidBy: payer,
-      splitWith: [payee!],
-      notes: method,
-    });
-    onClose();
+    void saver.run(
+      () =>
+        saveExpense(doc, {
+          kind: "payment",
+          title: `${payer} paid ${payee}`,
+          amount: n,
+          currency,
+          category: "other",
+          date,
+          paidBy: payer,
+          splitWith: [payee!],
+          notes: method,
+        }),
+      onClose,
+    );
   };
 
   const chips = (label: string, value: string | undefined, other: string | undefined, set: (v: string) => void) => (
@@ -424,6 +445,7 @@ function PaymentForm({
           min="0"
           step="any"
           aria-label="Amount"
+          ref={amountRef}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           className="w-28 min-w-0 rounded-md bg-surface px-2 py-1.5 text-right tabular-nums outline-none ring-1 ring-line focus:ring-accent"
@@ -454,9 +476,17 @@ function PaymentForm({
         <button type="button" onClick={onClose} className="rounded-full px-3 py-1.5 text-xs font-semibold text-muted">
           Cancel
         </button>
-        <button type="submit" disabled={!ok} className="rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent disabled:opacity-40">
-          Save
-        </button>
+        <WhyButton
+          type="submit"
+          reason={why}
+          disabled={saver.state !== "idle"}
+          onPointerDown={() => {
+            if (why && !(n > 0)) shake(amountRef.current);
+          }}
+          className="rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-on-accent aria-disabled:opacity-40 disabled:opacity-60"
+        >
+          <SaveLabel state={saver.state}>Save</SaveLabel>
+        </WhyButton>
       </div>
     </form>
   );
@@ -471,7 +501,7 @@ function PaymentsList({ doc, payments, readOnly, currency }: { doc: Y.Doc; payme
         <FoldHeading title="Payments" count={payments.length} folded={folded} onToggle={toggle} />
       </h3>
       {folded ? null : (
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+        <AnimatedList data-spot className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
           {payments.map((p) => (
             <li key={p.id} className="group flex items-center gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
@@ -492,7 +522,7 @@ function PaymentsList({ doc, payments, readOnly, currency }: { doc: Y.Doc; payme
               )}
             </li>
           ))}
-        </ul>
+        </AnimatedList>
       )}
     </div>
   );
@@ -570,7 +600,7 @@ function useFolded(name: string): [boolean, () => void] {
 }
 
 /** An open section's header row sticks under the tab bar while its list scrolls by. */
-const stickyRow = (folded: boolean) => (folded ? "mb-2 flex items-center justify-between" : "sticky top-[var(--tabs-h,0px)] z-20 -mx-5 mb-2 flex items-center justify-between bg-bg/95 px-5 py-2 backdrop-blur");
+const stickyRow = (folded: boolean) => (folded ? "mb-2 flex items-center justify-between" : "sticky top-[calc(var(--tabs-h,0px)-1px)] z-20 -mx-5 mb-2 flex items-center justify-between bg-bg px-5 py-2");
 
 function FoldHeading({ title, count, folded, onToggle }: { title: string; count: number; folded: boolean; onToggle: () => void }) {
   return (
@@ -630,7 +660,7 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
                   <span>{d ? `${dayNo(d) > 0 ? `Day ${dayNo(d)} · ` : ""}${formatShort(d)}` : "No date"}</span>
                   <span className="tabular-nums normal-case">{formatMoney(ls.reduce((n, l) => n + (l.converted ?? 0), 0), currency)}</span>
                 </div>
-                <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+                <AnimatedList data-spot className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
                   {ls.map((l) => (
                     <ReceiptRow
                       key={l.id}
@@ -645,7 +675,7 @@ function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: {
                       onOpen={(expense) => setReceipt({ expense })}
                     />
                   ))}
-                </ul>
+                </AnimatedList>
               </div>
             ))}
           </div>
@@ -804,11 +834,11 @@ function ExpensesSection({
                 <span>{d ? `${dayNo(d) > 0 ? `Day ${dayNo(d)} · ` : ""}${formatShort(d)}` : "No date"}</span>
                 <span className="tabular-nums normal-case">{formatMoney(ls.reduce((n, l) => n + (l.converted ?? 0), 0), currency)}</span>
               </div>
-              <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+              <AnimatedList data-spot className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
                 {ls.map((l) => (
                   <ExpenseRow key={l.id} line={l} currency={currency} travelers={travelers} readOnly={readOnly} doc={doc} onEdit={onEdit} onLink={onLink} />
                 ))}
-              </ul>
+              </AnimatedList>
             </div>
           ))}
         </div>
@@ -918,17 +948,31 @@ export function ExpenseForm({
   const cardRate = card ? cardRates?.get(card.id) : undefined;
   const pickCard = (w?: Wallet) => set(w ? { wallet: w.id, paidBy: w.owner, currency: w.currency, ...(mode === "none" ? { splitWith: [w.owner] } : {}) } : { wallet: undefined });
 
+  const saver = useSaveState();
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  // Why Save is off (a linked cost only needs its category and split, so it's never off)
+  const why = linked ? false : !e.title?.trim() && !e.amount ? "Add a title and an amount" : !e.title?.trim() ? "Add a title" : !e.amount ? "Enter an amount" : false;
+  // Shakes and focuses the first empty field (the amount sits above the description)
+  const shakeMissing = () => {
+    const el = !e.amount ? amountRef.current : titleRef.current;
+    shake(el);
+    el?.focus();
+  };
+
   const save = () => {
     const splitWith = everyone ? undefined : split;
     if (linked) {
       const patch: CostSplit = { costCategory: cat, costPaidBy: e.paidBy, costSplit: splitWith, costWallet: e.wallet };
-      if (linked.item) updateItem(doc, linked.item.id, { ...patch, cost: e.amount, costCurrency: e.currency });
-      else if (linked.fromReservation) saveReservation(doc, { ...linked.fromReservation, ...patch, cost: e.amount, costCurrency: e.currency });
-      return onClose();
+      void saver.run(() => {
+        if (linked.item) updateItem(doc, linked.item.id, { ...patch, cost: e.amount, costCurrency: e.currency });
+        else if (linked.fromReservation) saveReservation(doc, { ...linked.fromReservation, ...patch, cost: e.amount, costCurrency: e.currency });
+      }, onClose);
+      return;
     }
     if (!e.title?.trim() || !e.amount) return;
-    saveExpense(doc, { ...(e as Expense), category: cat, title: e.title.trim(), splitWith });
-    onClose();
+    const expense = { ...(e as Expense), category: cat, title: e.title.trim(), splitWith };
+    void saver.run(() => saveExpense(doc, expense), onClose);
   };
 
   const remove = async () => (await askConfirm({ title: "Delete this expense?", body: "It's removed from the budget and the split." })) && (removeExpense(doc, initial.id!), onClose());
@@ -938,11 +982,11 @@ export function ExpenseForm({
           <form onSubmit={(ev) => (ev.preventDefault(), save())} className="space-y-3">
             <h2 className="pr-10 text-center font-display text-[24px]">{linked ? "Cost details" : initial.id ? "Edit expense" : "Add expense"}</h2>
 
-            <AmountRow currency={e.currency ?? "CAD"} amount={e.amount} autoFocus={!linked && !initial.id} set={set} />
+            <AmountRow currency={e.currency ?? "CAD"} amount={e.amount} autoFocus={!linked && !initial.id} set={set} inputRef={amountRef} />
 
             <div className="space-y-1.5"><span className="text-[12px] font-bold text-muted">Category</span><CategoryPicker value={cat} onPick={(c) => set({ category: c })} size="sm" /></div>
 
-            <DescriptionField title={e.title} linked={!!linked} set={set} />
+            <DescriptionField title={e.title} linked={!!linked} set={set} inputRef={titleRef} />
 
             {wallets.length > 0 && (
               <div className={`${BOX} px-4 py-3`}>
@@ -986,14 +1030,24 @@ export function ExpenseForm({
                   <Trash2 className="size-4" /> Delete
                 </button>
               )}
-              <button disabled={!linked && (!e.title?.trim() || !e.amount)} className="rounded-full bg-accent px-8 py-2.5 text-[15px] font-bold text-on-accent">Save</button>
+              <WhyButton
+                type="submit"
+                reason={why}
+                disabled={saver.state !== "idle"}
+                onPointerDown={() => {
+                  if (why) shakeMissing();
+                }}
+                className="rounded-full bg-accent px-8 py-2.5 text-[15px] font-bold text-on-accent aria-disabled:opacity-40 disabled:opacity-60"
+              >
+                <SaveLabel state={saver.state}>Save</SaveLabel>
+              </WhyButton>
             </div>
           </form>
     </Modal>
   );
 }
 
-function AmountRow({ currency, amount, autoFocus, set }: { currency: string; amount?: number; autoFocus: boolean; set: (p: Partial<Expense>) => void }) {
+function AmountRow({ currency, amount, autoFocus, set, inputRef }: { currency: string; amount?: number; autoFocus: boolean; set: (p: Partial<Expense>) => void; inputRef: RefObject<HTMLInputElement | null> }) {
   return (
     <div className={`${BOX} flex items-center gap-2 px-3 py-2.5`}>
       <CurrencySelect value={currency} onChange={(c) => set({ currency: c })} className="bg-surface-2 text-[14px]" />
@@ -1004,6 +1058,7 @@ function AmountRow({ currency, amount, autoFocus, set }: { currency: string; amo
         step="any"
         min="0"
         autoFocus={autoFocus}
+        ref={inputRef}
         placeholder="0.00"
         value={amount ?? ""}
         onChange={(ev) => set({ amount: ev.target.value === "" ? undefined : Number(ev.target.value) })}
@@ -1013,11 +1068,12 @@ function AmountRow({ currency, amount, autoFocus, set }: { currency: string; amo
   );
 }
 
-function DescriptionField({ title, linked, set }: { title?: string; linked: boolean; set: (p: Partial<Expense>) => void }) {
+function DescriptionField({ title, linked, set, inputRef }: { title?: string; linked: boolean; set: (p: Partial<Expense>) => void; inputRef: RefObject<HTMLTextAreaElement | null> }) {
   return (
     <label className={`${BOX} block px-4 py-2.5`}>
       <span className="text-[12px] font-bold text-muted">Description</span>
       <textarea
+        ref={inputRef}
         required={!linked}
         disabled={linked}
         rows={1}

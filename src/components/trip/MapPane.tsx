@@ -76,7 +76,11 @@ export function MapPane({
     return () => mq.removeEventListener("change", on);
   }, []);
   return (
-    <main className={`relative min-h-0 flex-1 ${mobileView === "plan" ? "max-md:hidden" : ""}`}>
+    <main
+      className={`relative min-h-0 flex-1 ${mobileView === "plan" ? "max-md:hidden" : ""}`}
+      // Phones: the map grows out of the floating Map button (same name as the button, only one of them named at a time)
+      style={{ viewTransitionName: mobileView === "plan" ? undefined : "map-switch" }}
+    >
       {/* Hide / show the itinerary (desktop) for a full-width map */}
       <button
         onClick={() => togglePlan(!planHidden)}

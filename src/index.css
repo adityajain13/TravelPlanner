@@ -238,3 +238,74 @@ button:disabled.bg-accent {
 button:disabled:not([class*="cursor-"]) {
   cursor: not-allowed;
 }
+
+/* ---- Microinteractions (see components/motion.tsx) ---- */
+/* Buttons give a little when pressed; `scale` composes with any transform a button already has */
+button:not(:disabled):not([aria-disabled="true"]) {
+  transition-property: color, background-color, border-color, opacity, scale, translate, box-shadow;
+  transition-duration: 150ms;
+}
+button:not(:disabled):not([aria-disabled="true"]):active {
+  scale: 0.96;
+}
+/* aria-disabled buttons (they say why when tapped) look like disabled ones */
+button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+button[aria-disabled="true"].bg-accent {
+  background-color: var(--color-surface-2);
+  color: var(--color-muted);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  opacity: 1;
+}
+@keyframes tp-shake {
+  10%, 90% { translate: -1px 0; }
+  20%, 80% { translate: 3px 0; }
+  30%, 50%, 70% { translate: -5px 0; }
+  40%, 60% { translate: 5px 0; }
+}
+.tp-shake {
+  animation: tp-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+.tp-shake:is(input, textarea, select, .tp-field) {
+  box-shadow: 0 0 0 1.5px var(--color-danger);
+}
+@keyframes tp-pop {
+  0% { scale: 0.4; opacity: 0; }
+  60% { scale: 1.2; opacity: 1; }
+  100% { scale: 1; }
+}
+.tp-pop {
+  animation: tp-pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes tp-rise {
+  from { translate: 0 4px; opacity: 0; }
+}
+.tp-rise {
+  animation: tp-rise 0.16s ease-out;
+}
+/* Desktop spotlight: a soft glow under the cursor on cards marked data-spot */
+@media (hover: hover) and (pointer: fine) {
+  [data-spot] {
+    background-image: radial-gradient(320px circle at var(--mx, -400px) var(--my, -400px), color-mix(in srgb, var(--color-accent) 7%, transparent), transparent 70%);
+  }
+}
+/* Bouncy switches: role=switch knobs spring */
+[role="switch"] > * {
+  transition: translate 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s;
+}
+/* Expanding: content that opens animates its height (browsers with interpolate-size) */
+:root {
+  interpolate-size: allow-keywords;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.18s;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

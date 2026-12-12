@@ -10,6 +10,10 @@ import { ShareJoin } from "./pages/ShareJoin";
 import { RequireAuth } from "./components/RequireAuth";
 import { RouteError, reloadOnce } from "./components/RouteError";
 import "./lib/native";
+import { installPointerEffects } from "./components/motion";
+
+// Desktop only: magnetic primary buttons and the card spotlight
+installPointerEffects();
 
 // Android back button (the app asks first): close the top dialog or popover via Escape, which every Modal handles
 window.__atlasBack = () => {

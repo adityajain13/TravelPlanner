@@ -132,6 +132,7 @@ function ItemCardView({
       ) : (
       <div
         onClick={isPlace ? onSelect : undefined}
+        data-spot
         className={`flex min-w-0 flex-1 gap-3 rounded-xl border p-3 transition-colors ${isPlace ? "@container cursor-pointer" : ""} ${
           selected && isPlace
             ? "border-accent/60 bg-surface-2"
@@ -161,10 +162,12 @@ function ItemCardView({
           )}
 
           {selected && isPlace && (
-            <OpenDetails
-              item={item} auto={auto} onStay={onStay} readOnly={readOnly} timeBefore={timeBefore} targets={targets} onMoveTo={onMoveTo} onToggleSection={onToggleSection}
-              sections={sections} onCheck={onCheck} checked={checked} people={people} onChange={onChange} currency={currency} onCostDetails={onCostDetails}
-            />
+            <div className="tp-rise">
+              <OpenDetails
+                item={item} auto={auto} onStay={onStay} readOnly={readOnly} timeBefore={timeBefore} targets={targets} onMoveTo={onMoveTo} onToggleSection={onToggleSection}
+                sections={sections} onCheck={onCheck} checked={checked} people={people} onChange={onChange} currency={currency} onCostDetails={onCostDetails}
+              />
+            </div>
           )}
 
           {/* Narrow cards: the actions move down here, always visible */}

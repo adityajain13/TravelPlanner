@@ -2,7 +2,9 @@ import { dtf } from "../lib/intl";
 import { WalkButton } from "./WalkButton";
 import { walkable } from "../lib/walkTargets";
 import { RichField, RichText } from "./RichText";
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { CopyText, SaveLabel, shake, useSaveState, WhyButton } from "./motion";
 import { CurrencySelect } from "./CurrencySelect";
 import { UpdatedPill } from "./ChangedBooking";
 import { DateField } from "./DatePicker";
@@ -10,7 +12,7 @@ import { Modal } from "./Modal";
 import { TimeField } from "./TimeField";
 import { AddressSearch } from "./AddressSearch";
 import type * as Y from "yjs";
-import { BedDouble, Car, ChevronDown, Inbox, Loader2, Mail, PenLine, Pencil, Plane, Plus, Ticket, TrainFront, Trash2, Utensils } from "lucide-react";
+import { BedDouble, Car, ChevronDown, Inbox, Mail, PenLine, Pencil, Plane, Plus, Ticket, TrainFront, Trash2, Utensils } from "lucide-react";
 import { PlaceSearch } from "./PlaceSearch";
 import { ForwardDialog } from "./ForwardDialog";
 import { MailViewer } from "./MailViewer";
@@ -132,7 +134,7 @@ export function ReservationsPanel({ doc, state, readOnly, tripId, canForward, wa
 
             {open && (
               <>
-                <ul className="mt-5 space-y-4">
+                <AnimatedList className="mt-5 space-y-4">
                   {list.map((r) => {
                     // A forwarded change imported as a new booking: offered as a merge into the one it changes
                     const older = readOnly ? undefined : duplicateOf(r, state.reservations);
@@ -143,7 +145,7 @@ export function ReservationsPanel({ doc, state, readOnly, tripId, canForward, wa
                       </Fragment>
                     );
                   })}
-                </ul>
+                </AnimatedList>
                 {!readOnly && (
                   <AddRow
                     type={t}
@@ -209,6 +211,16 @@ function DuplicateBanner({ doc, older, newer }: { doc: Y.Doc; older: Reservation
   );
 }
 
+/** A type's bookings in a list; the rows slide when one is added, removed or changed. */
+function AnimatedList({ className, children }: { className: string; children: React.ReactNode }) {
+  const [parent] = useAutoAnimate<HTMLUListElement>();
+  return (
+    <ul ref={parent} className={className}>
+      {children}
+    </ul>
+  );
+}
+
 function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, onWalk, onGotIt }: { r: Reservation; currency: string; readOnly: boolean; onEdit: () => void; onDelete: () => void; walkShown?: boolean; onWalk?: () => void; onGotIt?: (r: Reservation) => void }) {
   const f = FIELDS[r.type];
   const route = r.from || r.to ? [r.from, r.to].filter(Boolean).join(" → ") : null;
@@ -219,6 +231,7 @@ function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, o
     <>
     <li
       data-res={r.id}
+      data-spot
       onClick={readOnly ? undefined : onEdit}
       className={`group relative flex gap-5 rounded-2xl border border-line/70 bg-surface p-5 transition-colors max-sm:flex-col max-sm:gap-3 ${readOnly ? "" : "cursor-pointer hover:border-line hover:bg-surface-2/60"}`}
     >
@@ -267,7 +280,11 @@ function ReservationCard({ r, currency, readOnly, onEdit, onDelete, walkShown, o
           {r.confirmation && (
             <>
               <p className="text-[11px] font-bold tracking-wider text-muted uppercase">Confirmation #</p>
-              <p className="mt-1 font-mono text-[17px] break-all">{r.confirmation}</p>
+              <p className="mt-1 font-mono text-[17px] break-all">
+                <CopyText value={r.confirmation} className="break-all text-left">
+                  {r.confirmation}
+                </CopyText>
+              </p>
             </>
           )}
           {r.cost != null && (
@@ -362,7 +379,8 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
   const multi = who.length > 1;
   const setPerson = (i: number, patch: Partial<Person>) => setWho((w) => w.map((x, k) => (k === i ? { ...x, ...patch } : x)));
   const toggle = (t: string | undefined) => setWho((w) => toggleTraveler(w, t));
-  const [busy, setBusy] = useState(false);
+  const save = useSaveState();
+  const titleRef = useRef<HTMLInputElement>(null);
   const type = (r.type ?? "other") as ReservationType;
   const f = FIELDS[type];
   const set = (patch: Partial<Reservation>) => setR((x) => ({ ...x, ...patch }));
@@ -371,17 +389,24 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!r.title?.trim()) return;
-    setBusy(true);
-    const geo = await locateUnpinned(r, initial, type, picked, state.meta.center);
-    saveBookingCopies({ doc, state, r, title: r.title.trim(), initial, type, who, copies0, geo });
-    onSaved?.();
-    onClose();
+    if (!r.title?.trim() || save.state !== "idle") return;
+    const title = r.title.trim();
+    // Spinner, then a check, then the form closes. A failed save stays open with nothing lost.
+    await save
+      .run(
+        async () => {
+          const geo = await locateUnpinned(r, initial, type, picked, state.meta.center);
+          saveBookingCopies({ doc, state, r, title, initial, type, who, copies0, geo });
+          onSaved?.();
+        },
+        onClose,
+      )
+      .catch(() => undefined);
   }
 
   return (
     <Modal onSubmit={submit} className="space-y-3" icon={RES_ICON[type]} title={`${initial.id ? "Edit" : "Add"} ${RES_SINGULAR[type].toLowerCase()}`} onClose={onClose}>
-        {f.title && <TextRow label={f.title} value={r.title} required onChange={(v) => set({ title: v })} />}
+        {f.title && <TextRow label={f.title} value={r.title} required inputRef={titleRef} onChange={(v) => set({ title: v })} />}
         <div className="block space-y-1">
           <span className="text-xs text-muted">For (pick everyone on it; each gets their own seat, notes and cost)</span>
           <TravelerChips travelers={state.meta.travelers ?? []} who={who} onToggle={toggle} />
@@ -414,9 +439,21 @@ export function ReservationForm({ doc, state, initial, onClose, onSaved }: { doc
         {who.map((p, i) => (
           <PersonFields key={p.id ?? `new-${p.traveler}`} p={p} multi={multi} onPatch={(patch) => setPerson(i, patch)} />
         ))}
-        <button disabled={busy || !r.title?.trim()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-60">
-          {busy && <Loader2 className="size-4 animate-spin" />} Save
-        </button>
+        <div className="[&>span]:w-full">
+          <WhyButton
+            type="submit"
+            reason={!r.title?.trim() && "Give the booking a name"}
+            disabled={save.state !== "idle"}
+            onPointerDown={() => {
+              if (r.title?.trim()) return;
+              shake(titleRef.current);
+              titleRef.current?.focus();
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-60"
+          >
+            <SaveLabel state={save.state}>Save</SaveLabel>
+          </WhyButton>
+        </div>
     </Modal>
   );
 }
@@ -481,11 +518,11 @@ function saveBookingCopies({ doc, state, r, title, initial, type, who, copies0, 
   }
 }
 
-function TextRow({ label, value, required = false, onChange }: { label: string; value?: string; required?: boolean; onChange: (v: string) => void }) {
+function TextRow({ label, value, required = false, onChange, inputRef }: { label: string; value?: string; required?: boolean; onChange: (v: string) => void; inputRef?: React.Ref<HTMLInputElement> }) {
   return (
     <label className="block space-y-1">
       <span className="text-xs text-muted">{label}</span>
-      <input required={required} value={value ?? ""} onChange={(e) => onChange(e.target.value)} className={inputCls} />
+      <input ref={inputRef} required={required} value={value ?? ""} onChange={(e) => onChange(e.target.value)} className={inputCls} />
     </label>
   );
 }
