@@ -635,7 +635,7 @@ function SectionHeader(p: HeaderProps) {
   return (
     <>
       {/* The title row sticks under the tab bar while its day scrolls by; the details below it scroll away */}
-      <div className="sticky top-[var(--tabs-h,0px)] z-20 -mt-4 flex items-center gap-2 bg-bg/95 pt-3 pr-3 pb-1.5 pl-2 backdrop-blur">
+      <div className="sticky top-[var(--tabs-h,0px)] z-20 -mt-4 flex items-center gap-2 bg-bg/95 py-2.5 pr-3 pl-2 backdrop-blur">
         <button onClick={() => p.setOpen((o) => !o)} className="text-muted hover:text-fg" aria-label={p.open ? "Collapse" : "Expand"}>
           <ChevronDown className={`size-4 transition-transform ${p.open ? "" : "-rotate-90"}`} />
         </button>
