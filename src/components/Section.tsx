@@ -631,47 +631,50 @@ interface HeaderProps extends Pick<Props, "readOnly" | "subtitle" | "onSubtitle"
 /** Chevron, colour dot, title and subheading, day start, plan tabs, and the stats and buttons on the right. */
 function SectionHeader(p: HeaderProps) {
   const { info } = p;
-  // Top-aligned so the chevron and dot stay level with the title when a subheading is shown
+  const extras = p.subtitle || p.subEditing || (p.dayStart && info.items.some((i) => i.kind === "place")) || (info.versions && info.versions.length > 1);
   return (
-    <div className="flex items-start gap-2 pr-3 pl-2">
-      <button onClick={() => p.setOpen((o) => !o)} className="mt-2 text-muted hover:text-fg" aria-label={p.open ? "Collapse" : "Expand"}>
-        <ChevronDown className={`size-4 transition-transform ${p.open ? "" : "-rotate-90"}`} />
-      </button>
-      {p.onColor ? (
-        <ColorDot color={info.color} onPick={p.onColor} />
-      ) : (
-        <span className="mt-[11px] size-2.5 shrink-0 rounded-full" style={{ background: info.color }} />
-      )}
-      <div className="min-w-0 flex-1">
-        <SectionTitle info={info} readOnly={p.readOnly} onRename={p.onRename} />
-        <Subheading value={p.subtitle} onSave={p.readOnly ? undefined : p.onSubtitle} editing={p.subEditing} setEditing={p.setSubEditing} />
-        {p.dayStart && info.items.some((i) => i.kind === "place") && <DayStartRow dayStart={p.dayStart} />}
-        {info.versions && info.versions.length > 1 && (
-          <VersionTabs
-            versions={info.versions}
-            draftId={info.draftId}
-            onVersion={p.onVersion}
-            onFork={p.onFork}
-            onCompare={p.onCompare}
-            onUseDraft={p.onUseDraft}
-          />
-        )}
+    <>
+      {/* The title row sticks under the tab bar while its day scrolls by; the details below it scroll away */}
+      <div className="sticky top-[var(--tabs-h,0px)] z-20 -mt-4 flex items-center gap-2 bg-bg/95 pt-3 pr-3 pb-1.5 pl-2 backdrop-blur">
+        <button onClick={() => p.setOpen((o) => !o)} className="text-muted hover:text-fg" aria-label={p.open ? "Collapse" : "Expand"}>
+          <ChevronDown className={`size-4 transition-transform ${p.open ? "" : "-rotate-90"}`} />
+        </button>
+        {p.onColor ? <ColorDot color={info.color} onPick={p.onColor} /> : <span className="size-2.5 shrink-0 rounded-full" style={{ background: info.color }} />}
+        <div className="min-w-0 flex-1">
+          <SectionTitle info={info} readOnly={p.readOnly} onRename={p.onRename} />
+        </div>
+        <SectionActions
+          dayTravel={p.dayTravel}
+          placeCount={p.placeCount}
+          subtitle={p.subtitle}
+          readOnly={p.readOnly}
+          onSubtitle={p.onSubtitle}
+          subEditing={p.subEditing}
+          setSubEditing={p.setSubEditing}
+          onFork={p.onFork}
+          multiVersion={!!info.versions && info.versions.length > 1}
+          focused={p.focused}
+          onFocus={p.onFocus}
+          onDelete={p.readOnly ? undefined : p.onDeleteSection}
+        />
       </div>
-      <SectionActions
-        dayTravel={p.dayTravel}
-        placeCount={p.placeCount}
-        subtitle={p.subtitle}
-        readOnly={p.readOnly}
-        onSubtitle={p.onSubtitle}
-        subEditing={p.subEditing}
-        setSubEditing={p.setSubEditing}
-        onFork={p.onFork}
-        multiVersion={!!info.versions && info.versions.length > 1}
-        focused={p.focused}
-        onFocus={p.onFocus}
-        onDelete={p.readOnly ? undefined : p.onDeleteSection}
-      />
-    </div>
+      {extras && (
+        <div className="min-w-0 pr-3 pl-[46px]">
+          <Subheading value={p.subtitle} onSave={p.readOnly ? undefined : p.onSubtitle} editing={p.subEditing} setEditing={p.setSubEditing} />
+          {p.dayStart && info.items.some((i) => i.kind === "place") && <DayStartRow dayStart={p.dayStart} />}
+          {info.versions && info.versions.length > 1 && (
+            <VersionTabs
+              versions={info.versions}
+              draftId={info.draftId}
+              onVersion={p.onVersion}
+              onFork={p.onFork}
+              onCompare={p.onCompare}
+              onUseDraft={p.onUseDraft}
+            />
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1194,7 +1197,7 @@ function ColorDot({ color, onPick }: { color: string; onPick: (hex: string | und
       <button
         ref={ref}
         onClick={() => setOpen((o) => !o)}
-        className="mt-[7px] grid size-[18px] shrink-0 place-items-center rounded-full hover:ring-2 hover:ring-line"
+        className="grid size-[18px] shrink-0 place-items-center rounded-full hover:ring-2 hover:ring-line"
         title="Change this day's colour"
         aria-label="Change this day's colour"
       >
