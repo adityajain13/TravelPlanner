@@ -122,6 +122,48 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   place-items: center;
   color: var(--muted);
 }
+/* "Show where I am": the button, the blue dot it drops, and the note when it can't */
+.maplibregl-ctrl-group .tp-locate-btn {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.tp-locating svg {
+  animation: tp-locating 1s linear infinite;
+  color: var(--accent);
+}
+@keyframes tp-locating {
+  to { rotate: 360deg; }
+}
+.tp-me-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #3b82f6;
+  border: 3px solid #fff;
+  box-shadow: 0 0 0 0 rgb(59 130 246 / 0.5);
+  animation: tp-me-pulse 2s ease-out infinite;
+}
+@keyframes tp-me-pulse {
+  70% { box-shadow: 0 0 0 14px rgb(59 130 246 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(59 130 246 / 0); }
+}
+.tp-map-toast {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  translate: -50% 0;
+  z-index: 5;
+  max-width: min(22rem, calc(100% - 2rem));
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+  animation: tp-rise 0.16s ease-out;
+}
 .tp-terrain-on svg {
   color: var(--accent);
 }
@@ -229,9 +271,9 @@ html[data-dragging] .tp-drag-hide {
 
 /* A disabled action button reads as off: grey, not a faded accent (unlayered, so it beats the utilities) */
 button:disabled.bg-accent {
-  background-color: var(--color-surface-2);
-  color: var(--color-muted);
-  box-shadow: inset 0 0 0 1px var(--color-line);
+  background-color: var(--surface-2);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
   opacity: 1;
   cursor: not-allowed;
 }
@@ -254,9 +296,9 @@ button[aria-disabled="true"] {
   cursor: not-allowed;
 }
 button[aria-disabled="true"].bg-accent {
-  background-color: var(--color-surface-2);
-  color: var(--color-muted);
-  box-shadow: inset 0 0 0 1px var(--color-line);
+  background-color: var(--surface-2);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
   opacity: 1;
 }
 @keyframes tp-shake {
@@ -269,7 +311,7 @@ button[aria-disabled="true"].bg-accent {
   animation: tp-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 .tp-shake:is(input, textarea, select, .tp-field) {
-  box-shadow: 0 0 0 1.5px var(--color-danger);
+  box-shadow: 0 0 0 1.5px var(--danger);
 }
 @keyframes tp-pop {
   0% { scale: 0.4; opacity: 0; }
@@ -288,7 +330,7 @@ button[aria-disabled="true"].bg-accent {
 /* Desktop spotlight: a soft glow under the cursor on cards marked data-spot */
 @media (hover: hover) and (pointer: fine) {
   [data-spot] {
-    background-image: radial-gradient(320px circle at var(--mx, -400px) var(--my, -400px), color-mix(in srgb, var(--color-accent) 7%, transparent), transparent 70%);
+    background-image: radial-gradient(320px circle at var(--mx, -400px) var(--my, -400px), color-mix(in srgb, var(--accent) 7%, transparent), transparent 70%);
   }
 }
 /* Bouncy switches: role=switch knobs spring */

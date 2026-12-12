@@ -164,8 +164,14 @@ export function TripMap({ pins, routes, selectedId, onSelect, theme, fitKey, fal
 }
 
 function ModeToggle({ mode, onMode }: { mode: MapMode; onMode: (m: MapMode) => void }) {
+  // Two equal halves with one accent thumb that slides under the chosen one
   return (
-    <div className="absolute top-3 right-3 flex overflow-hidden rounded-full border border-line bg-surface/90 text-xs shadow-lg backdrop-blur">
+    <div role="radiogroup" aria-label="Map style" className="absolute top-3 right-3 grid grid-cols-2 overflow-hidden rounded-full border border-line bg-surface/90 p-0.5 text-xs shadow-lg backdrop-blur">
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-accent transition-[translate] duration-300 ease-[cubic-bezier(0.34,1.4,0.64,1)]"
+        style={{ translate: mode === "satellite" ? "100% 0" : "0 0" }}
+      />
       <ModeButton active={mode === "map"} onClick={() => onMode("map")} icon={<Layers className="size-3.5" />}>
         Map
       </ModeButton>
@@ -217,6 +223,8 @@ function useMapInstance({
           if (!terrainOn) map.easeTo({ pitch: 0, duration: 600 });
         });
     if (terrainButton) map.addControl(terrainButton, "bottom-right");
+    // Where am I: one position, asked for on tap, never stored (sits above the terrain button)
+    if (!mini) map.addControl(new LocateControl(map), "bottom-right");
     // Long press (or right-click) on the map picks a spot for the place card
     const unhold = mini ? () => undefined : wireHold(map, latest);
     // Pins may have arrived (or the panel sized itself) while the map was loading: frame them now
@@ -569,6 +577,98 @@ function applyTerrain(map: maplibregl.Map, on: boolean, theme: Theme) {
   map.setTerrain({ source: "dem", exaggeration: 1.4 });
 }
 
+/**
+ * "Show where I am". Privacy by design: the browser's own permission prompt, one position per tap
+ * (no tracking), kept only in this map's memory to draw the dot, never saved or sent anywhere.
+ */
+class LocateControl implements maplibregl.IControl {
+  private marker: maplibregl.Marker | null = null;
+  private toast: HTMLDivElement | null = null;
+  private button: HTMLButtonElement | null = null;
+  constructor(private readonly map: maplibregl.Map) {}
+  onAdd(): HTMLElement {
+    const group = document.createElement("div");
+    group.className = "maplibregl-ctrl maplibregl-ctrl-group";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tp-locate-btn";
+    button.title = "Show where I am (your location isn't saved)";
+    button.setAttribute("aria-label", "Show where I am");
+    button.append(locateIcon());
+    button.addEventListener("click", () => this.locate());
+    group.append(button);
+    this.button = button;
+    return group;
+  }
+  onRemove(): void {
+    this.marker?.remove();
+    this.toast?.remove();
+    this.marker = this.toast = this.button = null;
+  }
+  private say(text: string) {
+    this.toast?.remove();
+    const t = document.createElement("div");
+    t.className = "tp-map-toast";
+    t.setAttribute("role", "status");
+    t.textContent = text;
+    this.map.getContainer().append(t);
+    this.toast = t;
+    setTimeout(() => t.remove(), 4500);
+  }
+  private locate() {
+    if (!navigator.geolocation) return this.say("This browser can't share its location.");
+    this.button?.classList.add("tp-locating");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        this.button?.classList.remove("tp-locating");
+        const at: [number, number] = [pos.coords.longitude, pos.coords.latitude];
+        if (!this.marker) {
+          const dot = document.createElement("div");
+          dot.className = "tp-me-dot";
+          dot.title = "You (when you tapped)";
+          this.marker = new maplibregl.Marker({ element: dot }).setLngLat(at).addTo(this.map);
+        } else this.marker.setLngLat(at);
+        this.map.flyTo({ center: at, zoom: Math.max(this.map.getZoom(), 15), duration: 900 });
+      },
+      (err) => {
+        this.button?.classList.remove("tp-locating");
+        this.say(
+          err.code === err.PERMISSION_DENIED
+            ? "Location is blocked for this site. Allow it in your browser's (or the app's) site settings, then tap again."
+            : err.code === err.TIMEOUT
+              ? "Couldn't get a fix in time. Try again, ideally with a clear view of the sky."
+              : "Your location isn't available right now (location may be off on the phone).",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 },
+    );
+  }
+}
+
+/** The lucide "locate-fixed" icon (ISC licence), built as SVG DOM. */
+function locateIcon(): SVGSVGElement {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ width: "18", height: "18", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" }))
+    svg.setAttribute(k, v);
+  for (const [x1, y1, x2, y2] of [[2, 12, 5, 12], [19, 12, 22, 12], [12, 2, 12, 5], [12, 19, 12, 22]]) {
+    const l = document.createElementNS(NS, "line");
+    l.setAttribute("x1", String(x1));
+    l.setAttribute("y1", String(y1));
+    l.setAttribute("x2", String(x2));
+    l.setAttribute("y2", String(y2));
+    svg.append(l);
+  }
+  for (const r of ["7", "3"]) {
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", "12");
+    c.setAttribute("cy", "12");
+    c.setAttribute("r", r);
+    svg.append(c);
+  }
+  return svg;
+}
+
 /** The mountain button under the compass; its svg takes the accent colour while terrain is on. */
 class TerrainControl implements maplibregl.IControl {
   private button: HTMLButtonElement | null = null;
@@ -619,9 +719,9 @@ function ModeButton(props: { active: boolean; onClick: () => void; icon: React.R
   return (
     <button
       onClick={props.onClick}
-      className={`flex items-center gap-1.5 px-3 py-1.5 transition-colors ${
-        props.active ? "bg-accent text-on-accent" : "text-muted hover:text-fg"
-      }`}
+      role="radio"
+      aria-checked={props.active}
+      className={`relative flex items-center justify-center gap-1.5 rounded-full px-3 py-1.5 transition-colors duration-300 ${props.active ? "text-on-accent" : "text-muted hover:text-fg"}`}
     >
       {props.icon}
       {props.children}

@@ -108,10 +108,12 @@ export function ReservationsPanel({ doc, state, readOnly, tripId, canForward, wa
     <div className="px-2 pt-6 pb-4">
       {canForward && !readOnly && (
         <div className="mb-2 flex flex-wrap gap-2">
-          <button onClick={() => setForward("forward")} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[15px] font-semibold text-muted hover:border-accent hover:text-fg">
-            <Mail className="size-4" /> Forward a confirmation
+          {/* Phones: tighter and a shorter label, so both fit on one line */}
+          <button onClick={() => setForward("forward")} className="flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[15px] font-semibold whitespace-nowrap text-muted hover:border-accent hover:text-fg max-sm:gap-1.5 max-sm:px-3 max-sm:text-[14px]">
+            <Mail className="size-4" /> <span className="max-sm:hidden">Forward a confirmation</span>
+            <span className="sm:hidden">Forward email</span>
           </button>
-          <button onClick={() => setForward("history")} className="flex items-center gap-2 rounded-full px-4 py-2 text-[15px] font-semibold text-muted hover:bg-surface-2 hover:text-fg">
+          <button onClick={() => setForward("history")} className="flex items-center gap-2 rounded-full px-4 py-2 text-[15px] font-semibold whitespace-nowrap text-muted hover:bg-surface-2 hover:text-fg max-sm:gap-1.5 max-sm:px-3 max-sm:text-[14px]">
             <Inbox className="size-4" /> Imported emails
           </button>
         </div>
