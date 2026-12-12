@@ -32,7 +32,8 @@ export function TabNav({
   useLayoutEffect(() => {
     const measure = () => {
       const el = tabRefs.current[tab];
-      if (el) setBar({ left: el.offsetLeft, width: el.offsetWidth });
+      // Hidden behind the phone map: everything measures 0, so keep the last spot instead of sliding back from 0 later
+      if (el && el.offsetWidth) setBar({ left: el.offsetLeft, width: el.offsetWidth });
     };
     measure();
     const nav = navRef.current;

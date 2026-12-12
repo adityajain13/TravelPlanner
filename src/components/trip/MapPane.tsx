@@ -64,11 +64,25 @@ export function MapPane({
   held?: [number, number] | null;
   children?: ReactNode;
 }) {
-  // Phones: mount the map once it's first shown, then keep it (switching back is instant)
+  // Phones: build the map in the background once the plan has settled (hidden, but full size so
+  // MapLibre can lay out and fetch tiles), so tapping Map only reveals it. Opening it sooner mounts it right away.
   const [shown, setShown] = useState(() => !isPhone() || mobileView !== "plan");
   useEffect(() => {
     if (mobileView !== "plan") setShown(true);
   }, [mobileView]);
+  useEffect(() => {
+    if (shown) return;
+    const idle = window.requestIdleCallback ?? ((f: () => void) => setTimeout(f, 200));
+    let cancelIdle = () => {};
+    const t = setTimeout(() => {
+      const h = idle(() => setShown(true), { timeout: 3000 });
+      cancelIdle = () => (window.cancelIdleCallback ?? clearTimeout)(h as number);
+    }, 1500);
+    return () => {
+      clearTimeout(t);
+      cancelIdle();
+    };
+  }, [shown]);
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
     const on = () => !mq.matches && setShown(true);
@@ -77,7 +91,14 @@ export function MapPane({
   }, []);
   return (
     <main
-      className={`relative min-h-0 flex-1 ${mobileView === "plan" ? "max-md:hidden" : ""}`}
+      className={`relative min-h-0 flex-1 ${
+        mobileView !== "plan"
+          ? ""
+          : shown
+            ? "max-md:pointer-events-none max-md:invisible max-md:fixed max-md:inset-0 max-md:-z-10"
+            : "max-md:hidden"
+      }`}
+      aria-hidden={mobileView === "plan" && isPhone() ? true : undefined}
       // Phones: the map grows out of the floating Map button (same name as the button, only one of them named at a time)
       style={{ viewTransitionName: mobileView === "plan" ? undefined : "map-switch" }}
     >
