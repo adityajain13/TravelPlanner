@@ -345,6 +345,36 @@ button[aria-disabled="true"].bg-accent {
 ::view-transition-new(root) {
   animation-duration: 0.18s;
 }
+/* Phone Map button ⇄ map: the map grows out of (or shrinks into) the button's spot. The button's own
+   snapshot is never stretched, so no light pill balloons across a dark screen. */
+::view-transition-group(map-switch) {
+  animation-duration: 0.34s;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-vt="to-map"]::view-transition-old(map-switch) {
+  animation: none;
+  opacity: 0;
+}
+html[data-vt="to-map"]::view-transition-new(map-switch) {
+  animation: tp-vt-in 0.34s ease both;
+  height: 100%;
+  object-fit: cover;
+}
+html[data-vt="to-plan"]::view-transition-new(map-switch) {
+  animation: none;
+  opacity: 0;
+}
+html[data-vt="to-plan"]::view-transition-old(map-switch) {
+  animation: tp-vt-out 0.34s ease both;
+  height: 100%;
+  object-fit: cover;
+}
+@keyframes tp-vt-in {
+  from { opacity: 0; }
+}
+@keyframes tp-vt-out {
+  to { opacity: 0; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
