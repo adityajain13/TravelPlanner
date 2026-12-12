@@ -9,6 +9,7 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { useTitle } from "../lib/useTitle";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { useConverter } from "../lib/fx";
 import { budgetLines, totals, travelersOf, walletRates } from "../lib/budget";
@@ -171,6 +172,7 @@ export function TripPage() {
   const [sharing, setSharing] = useState(false);
   const [tab, setTab] = useState<Tab>("plan");
   const [contentsDrawer, setContentsDrawer] = useState(false);
+  useTitle(state?.meta.title, tab === "bookings" ? "Reservations" : tab === "budget" ? "Budget" : null);
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [mapPicked, setMapPicked] = useState<string | null>(null);

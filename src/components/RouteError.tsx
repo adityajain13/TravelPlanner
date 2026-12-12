@@ -28,7 +28,13 @@ export function RouteError() {
     <div className="grid min-h-full place-items-center p-6 text-center">
       <div className="max-w-sm space-y-3">
         <h1 className="font-display text-2xl">{chunk ? "Updating to the latest version…" : "Something went wrong"}</h1>
-        <p className="text-muted">{chunk ? "A new version was deployed while this tab was open." : String((err as Error)?.message ?? err)}</p>
+        <p className="text-muted">{chunk
+            ? "A new version was deployed while this tab was open."
+            : navigator.onLine
+              ? "This page hit an error. Reloading usually fixes it, and your plans are saved on this device."
+              : "You're offline and this page wasn't saved for offline use yet. Reconnect and reload."}
+        </p>
+        {!chunk && <details className="text-left text-xs text-muted"><summary className="cursor-pointer text-center">Details</summary><pre className="mt-2 whitespace-pre-wrap">{String((err as Error)?.message ?? err)}</pre></details>}
         <button onClick={() => location.reload()} className="mx-auto flex items-center gap-2 rounded-full bg-accent px-5 py-2 font-bold text-on-accent">
           <RefreshCw className="size-4" /> Reload
         </button>

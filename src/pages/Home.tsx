@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { Logo } from "../components/Logo";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -20,6 +21,7 @@ import { NewTripModalB } from "../components/newtrip/NewTripModalB";
 import { WanderlogImport } from "../components/WanderlogImport";
 
 export function Home() {
+  useTitle("Your trips");
   useTheme(); // applies the saved theme
   const [showSettings, setShowSettings] = useState(false);
   const { email, logout } = useSession();

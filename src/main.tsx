@@ -8,6 +8,7 @@ import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
 import { ShareJoin } from "./pages/ShareJoin";
 import { RequireAuth } from "./components/RequireAuth";
+import { NotFound } from "./pages/NotFound";
 import { RouteError, reloadOnce } from "./components/RouteError";
 import "./lib/native";
 import { installPointerEffects } from "./components/motion";
@@ -44,6 +45,7 @@ const router = createBrowserRouter(
     { path: "/s/:token", element: <ShareJoin />, errorElement: <RouteError /> },
     // Trip page handles its own gate: shared trips open without a login
     { path: "/trip/:id", element: <Suspense fallback={null}><TripPage /></Suspense>, errorElement: <RouteError /> },
+    { path: "*", element: <NotFound /> },
     ...(import.meta.env.DEV ? [{ path: "/proto/interest", element: <Suspense fallback={null}><ProtoInterest /></Suspense> }, { path: "/proto/cards", element: <Suspense fallback={null}><ProtoCards /></Suspense> }] : []),
   ],
   { basename: "/travelplanner" },

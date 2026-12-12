@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { Logo } from "../components/Logo";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
@@ -7,6 +8,7 @@ import { inputCls } from "../components/ui";
 import { shake } from "../components/motion";
 
 export function Login() {
+  useTitle("Sign in");
   const { status, setEmail } = useSession();
   const navigate = useNavigate();
   const [params] = useSearchParams();
