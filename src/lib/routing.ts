@@ -1,6 +1,7 @@
 import { GOOGLE_KEY } from "./google";
 import { shareQuery } from "./shareToken";
 import { useEffect, useState } from "react";
+import type * as Y from "yjs";
 import { db } from "./db";
 import { distanceKm } from "./geocode";
 
@@ -48,8 +49,27 @@ export interface LegRequest {
 }
 
 const r5 = (n: number) => n.toFixed(5);
+// Transit is keyed by day, not hour: with auto times a stop's time moves as earlier routes come in, and an
+// hour in the key made every shift a new search (and a "Finding route…") on every open
 export const legKey = (mode: TravelMode, a: [number, number], b: [number, number], when?: string) =>
-  `${mode}:${r5(a[0])},${r5(a[1])}>${r5(b[0])},${r5(b[1])}${mode === "transit" && when ? `@${when.slice(0, 13)}` : ""}`;
+  `${mode}:${r5(a[0])},${r5(a[1])}>${r5(b[0])},${r5(b[1])}${mode === "transit" && when ? `@${when.slice(0, 10)}` : ""}`;
+
+/**
+ * Routes are also saved in the trip itself (doc map "routes"), so every device and traveller sees them
+ * without searching again (NAVITIME searches are scarce). Geometry is thinned to keep the trip small.
+ */
+export const ROUTES_MAP = "routes";
+const ROUTE_ORIGIN = { by: "route" } as const; // not a tracked map: never in History or undo
+interface SharedRoute {
+  result: LegResult;
+  fetchedAt: number;
+}
+function thin(res: LegResult): LegResult {
+  const c = res.coords;
+  const step = Math.max(1, Math.ceil(c.length / 150));
+  const coords = c.filter((_, i) => i % step === 0 || i === c.length - 1).map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5] as [number, number]);
+  return { ...res, coords };
+}
 
 const TTL = { transit: 3 * 864e5, other: 60 * 864e5 };
 
@@ -294,8 +314,8 @@ async function fetchLeg(req: LegRequest): Promise<LegResult | null> {
 
 export type LegState = LegResult | "loading" | "failed";
 
-/** Resolves every leg: cache first, then the network (sequentially, politely). */
-export function useLegs(requests: LegRequest[]): Map<string, LegState> {
+/** Resolves every leg: the trip's saved routes, then this device's cache, then the network (sequentially, politely). */
+export function useLegs(requests: LegRequest[], doc?: Y.Doc | null, canSave = false): Map<string, LegState> {
   const [results, setResults] = useState<Map<string, LegState>>(new Map());
   const keys = requests.map((r) => r.key).join("|");
 
@@ -303,7 +323,26 @@ export function useLegs(requests: LegRequest[]): Map<string, LegState> {
     let alive = true;
     const set = (key: string, v: LegState) => alive && setResults((m) => new Map(m).set(key, v));
     (async () => {
-      const cached = await db.routes.bulkGet(requests.map((r) => r.key));
+      const shared = doc?.getMap<SharedRoute>(ROUTES_MAP);
+      const local = await db.routes.bulkGet(requests.map((r) => r.key));
+      // Transit saved before routes were keyed by day ("…@2026-12-12T10"): use it rather than search again
+      const cached = await Promise.all(
+        requests.map(async (r, i) => {
+          const fromTrip = shared?.get(r.key);
+          const own = local[i];
+          if (fromTrip && (!own || fromTrip.fetchedAt >= own.fetchedAt)) return { key: r.key, ...fromTrip };
+          if (own || r.mode !== "transit") return own;
+          return (await db.routes.where("key").startsWith(`${r.key}T`).first()) ?? undefined;
+        }),
+      );
+      // This device knew routes the trip doesn't have yet: share them
+      if (shared && canSave) {
+        const add = requests.flatMap((r, i) => {
+          const c = cached[i];
+          return c && typeof c.result === "object" && !c.result.live && !shared.has(r.key) ? [[r.key, { result: thin(c.result), fetchedAt: c.fetchedAt }] as const] : [];
+        });
+        if (add.length) doc!.transact(() => add.forEach(([k, v]) => shared.set(k, v)), ROUTE_ORIGIN);
+      }
       const todo: LegRequest[] = [];
       requests.forEach((r, i) => {
         const c = cached[i];
@@ -328,7 +367,10 @@ export function useLegs(requests: LegRequest[]): Map<string, LegState> {
         set(r.key, "loading");
         try {
           const res = await fetchLeg(r);
-          if (res && !res.live) await db.routes.put({ key: r.key, result: res, fetchedAt: Date.now() });
+          if (res && !res.live) {
+            await db.routes.put({ key: r.key, result: res, fetchedAt: Date.now() });
+            if (shared && canSave && alive) doc!.transact(() => shared.set(r.key, { result: thin(res), fetchedAt: Date.now() }), ROUTE_ORIGIN);
+          }
           set(r.key, res ?? "failed");
         } catch {
           set(r.key, "failed");

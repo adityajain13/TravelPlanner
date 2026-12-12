@@ -300,7 +300,7 @@ export function TripPage() {
   // long each stop takes and the routes between; the cards show those instead of typed times.
   const autoOn = settings.timing === "auto";
   const { view, flights, legResults, routes, legsBySection, timed } =
-    useItinerary(state, { focus, dayDraft, autoOn, viewing });
+    useItinerary(state, { focus, dayDraft, autoOn, viewing, doc, canSave: !readOnly });
 
   // The times the plan shows (auto times included), for a receipt's stop to slot in by time
   const planTimes = useMemo(() => {

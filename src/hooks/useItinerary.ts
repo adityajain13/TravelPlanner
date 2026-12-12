@@ -3,9 +3,10 @@ import { loadAirports, type AirportDb } from "../lib/airports";
 import { useLegs } from "../lib/routing";
 import { airportPins, buildItinerary, legsByPlan, mapRoutes, mergeLegs, NO_VIA, viaLegs, withAutoTimes } from "../lib/itinerary";
 import type { TripState } from "../lib/trips";
+import type * as Y from "yjs";
 
-export function useItinerary(state: TripState | null, opts: { focus: string | null; dayDraft: Record<string, string>; autoOn: boolean; viewing?: string }) {
-  const { focus, dayDraft, autoOn, viewing } = opts;
+export function useItinerary(state: TripState | null, opts: { focus: string | null; dayDraft: Record<string, string>; autoOn: boolean; viewing?: string; doc?: Y.Doc | null; canSave?: boolean }) {
+  const { focus, dayDraft, autoOn, viewing, doc, canSave } = opts;
   // Build sections, their items, colours and map data in one pass
   const hasFlights = !!state?.reservations.some((r) => r.type === "flight");
   const [airportDb, setAirportDb] = useState<AirportDb | null>(null);
@@ -21,13 +22,13 @@ export function useItinerary(state: TripState | null, opts: { focus: string | nu
   // Airports from flight bookings: a plane pin each, and an arc per flight (never routed like a leg)
   const flights = useMemo(() => airportPins(state, view, airportDb, focus), [airportDb, state, view, focus]);
   // Route every direct leg (stop to stop, hotel, airports); cached per device
-  const legResults = useLegs(view?.legs.map((l) => l.req) ?? []);
+  const legResults = useLegs(view?.legs.map((l) => l.req) ?? [], doc, canSave);
   const legsDirect = useMemo(() => legsByPlan(view?.legs ?? [], legResults, state), [view, legResults, state]);
   // Times from the direct legs only; bookings between two stops are then slotted from those times
   const timed1 = useMemo(() => withAutoTimes(view, state, autoOn, legsDirect), [view, state, autoOn, legsDirect]);
   const via = useMemo(() => (state ? viaLegs(timed1.sections, state, view?.legs ?? []) : NO_VIA), [timed1, state, view]);
   // Legs from a booking into the next stop (and from the stop before into the booking), routed the same way
-  const viaResults = useLegs(via.legs.map((l) => l.req));
+  const viaResults = useLegs(via.legs.map((l) => l.req), doc, canSave);
   const results = useMemo(() => new Map([...legResults, ...viaResults]), [legResults, viaResults]);
   const legs = useMemo(() => mergeLegs(view?.legs ?? [], via), [view, via]);
   const routes = useMemo(() => mapRoutes(legs, results, focus, viewing), [legs, results, focus, viewing]);
