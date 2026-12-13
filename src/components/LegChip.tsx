@@ -78,7 +78,7 @@ export function LegChip({ mode, state, readOnly, onMode, from, to, label, buffer
           {onBuffer && (
             <div className="flex max-w-[min(20rem,calc(100vw-3rem))] flex-wrap items-center gap-1 border-t border-line pt-1">
               <span className="px-1.5 text-[12px] font-semibold text-muted">Buffer</span>
-              {[-15, -10, -5, 0, 10, 15, 30, 45, 60].map((b) => (
+              {[-15, -10, -5, 0, 5, 10, 15, 30, 45, 60].map((b) => (
                 <button key={b} onClick={() => (onBuffer(b || undefined), setOpen(false))} className={`rounded-full px-2.5 py-1 ${(buffer ?? 0) === b ? "bg-accent text-on-accent" : "hover:bg-surface-2 hover:text-fg"}`}>
                   {b === 0 ? "None" : b === 60 ? "+1h" : bufferText(b)}
                 </button>
