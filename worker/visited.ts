@@ -1,5 +1,7 @@
 import { getSession } from "./auth";
-import { API, error, json, type Env } from "./util";
+import { access } from "./trips";
+import { distanceKm } from "./geocode";
+import { API, error, isValidTripId, json, type Env } from "./util";
 
 /*
  * Places you've been without a trip in the app (the trips page counts them in its stats).
@@ -14,7 +16,98 @@ async function keyFor(email: string) {
   return `visited/${[...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("")}.json`;
 }
 
+/*
+ * GET /api/visited/cities?trips=a,b → { cities: { [tripId]: {name, cc}[] }, complete }
+ * The cities and towns each trip's pinned stops are in, worked out here from the trip itself (so it
+ * doesn't depend on the device reaching the map service). Stops within 12 km share one lookup; each
+ * area is looked up once and remembered per trip in R2. A call makes at most LOOKUPS map requests;
+ * when there's more to do it says complete: false and the page asks again.
+ */
+const CLUSTER_KM = 12;
+const LOOKUPS = 36; // inside the 50 outbound requests a Worker call may make
+const UA = { "User-Agent": "travelplanner/1.0 (https://adityajain.ca/travelplanner)" };
+
+type City = { name: string; cc?: string };
+type Spots = Record<string, City | null>; // "lat,lng" (2 dp) → city, null = nothing named there
+
+function clusters(pts: number[][]): number[][] {
+  const groups: number[][][] = [];
+  for (const p of pts) {
+    const g = groups.find((grp) => distanceKm(grp[0], p) <= CLUSTER_KM);
+    if (g) g.push(p);
+    else groups.push([p]);
+  }
+  return groups.map((g) => [g.reduce((s, p) => s + p[0], 0) / g.length, g.reduce((s, p) => s + p[1], 0) / g.length]);
+}
+
+async function lookup([lng, lat]: number[]): Promise<City | null | undefined> {
+  // Photon first, Nominatim when Photon is down; undefined = both failed (try again next time)
+  try {
+    const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en`, { headers: UA, signal: AbortSignal.timeout(6000) });
+    if (r.ok) {
+      const p = ((await r.json()) as { features?: { properties?: Record<string, unknown> }[] }).features?.[0]?.properties;
+      if (!p) return null;
+      const name = [p.city, p.town, p.village, p.county, p.state, p.name].find((v): v is string => typeof v === "string" && v.trim() !== "");
+      return name ? { name: name.trim(), cc: typeof p.countrycode === "string" ? p.countrycode.toLowerCase() : undefined } : null;
+    }
+  } catch {
+    /* fall through to Nominatim */
+  }
+  try {
+    const q = new URLSearchParams({ lat: String(lat), lon: String(lng), format: "jsonv2", zoom: "10", "accept-language": "en" });
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`, { headers: UA, signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return undefined;
+    const a = ((await r.json()) as { address?: Record<string, string> }).address;
+    const name = a && (a.city ?? a.town ?? a.village ?? a.municipality ?? a.county ?? a.state);
+    return name ? { name, cc: a?.country_code?.toLowerCase() } : null;
+  } catch {
+    return undefined;
+  }
+}
+
+async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
+  const s = await getSession(req, env);
+  if (!s) return error(401, "Sign in");
+  const ids = (url.searchParams.get("trips") ?? "").split(",").filter(isValidTripId).slice(0, 40);
+  let budget = LOOKUPS;
+  let complete = true;
+  const out: Record<string, City[]> = {};
+  for (const id of ids) {
+    if (!(await access(env, s, id))) continue;
+    const snap = await env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(id)).read();
+    const pts = snap.sections.filter((x) => x.key.startsWith("day:")).flatMap((x) => x.items).filter((it) => it.lat != null && it.lng != null).map((it) => [it.lng!, it.lat!]);
+    const key = `cities/${id}.json`;
+    const obj = await env.ARCHIVE.get(key);
+    const spots: Spots = obj ? ((await obj.json()) as Spots) : {};
+    let changed = false;
+    const found: City[] = [];
+    for (const c of clusters(pts)) {
+      const k = `${c[1].toFixed(2)},${c[0].toFixed(2)}`;
+      if (!(k in spots)) {
+        if (budget <= 0) {
+          complete = false;
+          continue;
+        }
+        budget--;
+        const hit = await lookup(c);
+        if (hit === undefined) {
+          complete = false;
+          continue;
+        }
+        spots[k] = hit;
+        changed = true;
+      }
+      const hit = spots[k];
+      if (hit && !found.some((f) => f.cc === hit.cc && f.name.toLowerCase() === hit.name.toLowerCase())) found.push(hit);
+    }
+    if (changed) await env.ARCHIVE.put(key, JSON.stringify(spots), { httpMetadata: { contentType: "application/json" } });
+    out[id] = found;
+  }
+  return json({ cities: out, complete });
+}
+
 export async function handleVisited(req: Request, env: Env, url: URL): Promise<Response | null> {
+  if (url.pathname === `${API}/visited/cities`) return tripCities(req, env, url);
   if (url.pathname !== `${API}/visited`) return null;
   const s = await getSession(req, env);
   if (!s) return error(401, "Sign in");

@@ -44,18 +44,32 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
         ids.forEach((id, i) => (found[id] ??= quick[i]));
         setCitiesLoaded({ key, cities: { ...found }, done: false });
       });
-      void Promise.all(
-        ids.map((id) =>
-          tripCities(id)
-            .catch(() => [] as CityHit[])
-            .then((c) => {
-              if (c.length || !found[id]?.length) found[id] = c;
-              if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: false });
-            }),
-        ),
-      ).then(() => {
-        if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: true });
-      });
+      // The server works out each trip's cities from the trip itself (a few calls when there's a lot to look up);
+      // if it can't be reached (offline), this device looks them up instead
+      void (async () => {
+        try {
+          for (let round = 0; round < 6 && !cancelled; round++) {
+            const res = await fetch(`/travelplanner/api/visited/cities?trips=${encodeURIComponent(ids.join(","))}`, { credentials: "same-origin" });
+            if (!res.ok) throw new Error(`cities ${res.status}`);
+            const j = (await res.json()) as { cities: Record<string, CityHit[]>; complete: boolean };
+            for (const [id, list] of Object.entries(j.cities)) if (list.length || !found[id]?.length) found[id] = list;
+            if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: j.complete });
+            if (j.complete) return;
+          }
+        } catch {
+          await Promise.all(
+            ids.map((id) =>
+              tripCities(id)
+                .catch(() => [] as CityHit[])
+                .then((c) => {
+                  if (c.length || !found[id]?.length) found[id] = c;
+                  if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: false });
+                }),
+            ),
+          );
+          if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: true });
+        }
+      })();
     };
     let handle: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
