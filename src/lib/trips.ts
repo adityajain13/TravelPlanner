@@ -3,7 +3,7 @@ import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { generateKeyBetween } from "fractional-indexing";
 import { nanoid } from "nanoid";
-import { db } from "./db";
+import { db, INDEX_VERSION } from "./db";
 import { daysBetween } from "./dates";
 import { applyRevert, watchHistory, type HistoryEntry } from "./history";
 import { storeSnapshot, takeSnapshot, type SnapshotKind, type TripSnapshot } from "./snapshots";
@@ -98,6 +98,10 @@ export interface TripMeta {
   countryCode?: string;
   /** Cover photo for the trip header. */
   cover?: import("./images").PlaceImage;
+  /** The cover photo's dominant hue (0–360), worked out from the photo; `url` is the cover it was read from. */
+  coverHue?: { url: string; h: number };
+  /** false: keep the app's green inside this trip instead of a colour from the cover (default on). */
+  coverTheme?: boolean;
   /** Default way of getting between stops (Wanderlog defaults to driving). */
   travelMode?: import("./routing").TravelMode;
   /** Budget: everything is totalled in this currency (ISO code, e.g. "CAD"). */
@@ -354,12 +358,12 @@ function syncIndex(id: string, doc: Y.Doc) {
   const m = doc.getMap("meta").toJSON() as Partial<TripMeta>;
   if (!m.title) return;
   const fields = {
+    ...indexExtras(m),
     title: m.title,
     destination: m.destination ?? "",
     startDate: m.startDate ?? "",
     endDate: m.endDate ?? "",
     status: m.status,
-    cover: m.cover?.thumb ?? m.cover?.url ?? null,
     updatedAt: Date.now(),
   };
   // update() keeps shareToken/role on shared trips; put() only for trips not indexed yet
@@ -368,12 +372,22 @@ function syncIndex(id: string, doc: Y.Doc) {
   });
 }
 
-/** Trip list: fill in the cover photo for trips indexed before covers were listed (touches nothing else). */
-export async function backfillCover(id: string) {
+/** Fields the trips page shows that come from the trip doc (besides title, dates and status). */
+function indexExtras(m: Partial<TripMeta>) {
+  return {
+    cover: m.cover?.thumb ?? m.cover?.url ?? null,
+    countryCode: m.countryCode,
+    me: m.travelers?.[0],
+    hue: m.coverHue && m.cover && m.coverHue.url === m.cover.url ? m.coverHue.h : undefined,
+    ix: INDEX_VERSION,
+  };
+}
+
+/** Trip list: fill in index fields for trips indexed before those fields existed (touches nothing else, not updatedAt). */
+export async function backfillIndex(id: string) {
   const { doc, ready } = openTrip(id);
   await ready;
-  const c = (doc.getMap("meta").get("cover") ?? null) as import("./images").PlaceImage | null;
-  await db.trips.update(id, { cover: c?.thumb ?? c?.url ?? null });
+  await db.trips.update(id, indexExtras(doc.getMap("meta").toJSON() as Partial<TripMeta>));
 }
 
 const readOnly = new WeakSet<Y.Doc>();

@@ -9,9 +9,9 @@ import { useSession } from "../lib/api";
 import { pushTrip, reconcileTrips } from "../lib/sync";
 import { fetchInbox, type InboxItem } from "../lib/inbox";
 import { UnmatchedInbox } from "../components/UnmatchedInbox";
-import { db, type TripIndexRow } from "../lib/db";
+import { db, INDEX_VERSION, type TripIndexRow } from "../lib/db";
 import { formatRange, todayISO } from "../lib/dates";
-import { backfillCover, deleteTrip, openTrip, updateMeta } from "../lib/trips";
+import { backfillIndex, deleteTrip, openTrip, updateMeta } from "../lib/trips";
 import { statusOf, type TripStatus } from "../lib/tripStatus";
 import { StatusMenu } from "../components/StatusMenu";
 import { useTheme } from "../lib/theme";
@@ -156,11 +156,11 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
   const { email } = useSession();
   const [pending, setPending] = useState<TripIndexRow | null>(null);
   const [open, setOpen] = useState(() => !collapsible || readDoneOpen());
-  // Trips listed before covers were: read each one's cover once, after the list has drawn
-  const missing = trips.filter((t) => t.cover === undefined).map((t) => t.id).join(",");
+  // Trips indexed before the list showed covers, countries etc.: read those fields from each trip once, after the list has drawn
+  const missing = trips.filter((t) => t.ix !== INDEX_VERSION).map((t) => t.id).join(",");
   useEffect(() => {
     if (!missing) return;
-    const h = setTimeout(() => missing.split(",").forEach((id) => void backfillCover(id).catch(() => undefined)), 300);
+    const h = setTimeout(() => missing.split(",").forEach((id) => void backfillIndex(id).catch(() => undefined)), 300);
     return () => clearTimeout(h);
   }, [missing]);
   if (trips.length === 0) return null;

@@ -21,7 +21,18 @@ export interface TripIndexRow {
   owner?: string;
   /** Small cover photo for the trip list (null: the trip has none; unset: not read from the trip yet). Not indexed. */
   cover?: string | null;
+  /** Lowercase ISO country of the destination (meta.countryCode). Not indexed. */
+  countryCode?: string;
+  /** The trip's first traveller, "you" (meta.travelers[0]); the trips page greets you by it. Not indexed. */
+  me?: string;
+  /** Hue 0–360 of the cover photo (meta.coverHue.h): per-trip accent colour. Not indexed. */
+  hue?: number;
+  /** Which of the fields above have been read from the trip doc (backfill runs while this isn't INDEX_VERSION). */
+  ix?: number;
 }
+
+/** Bump when TripIndexRow gains fields mirrored from the trip doc, so the trips page re-reads old rows once. */
+export const INDEX_VERSION = 2;
 
 export interface RegionRow {
   tripId: string;
