@@ -1,3 +1,4 @@
+import { nearestKnownCity } from "./destinations";
 import { openTrip, readTrip, daySection, type TripState } from "./trips";
 import { distanceKm } from "./geocode";
 import { daysBetween } from "./dates";
@@ -68,7 +69,10 @@ export async function reverse([lng, lat]: Pt): Promise<CityHit | null> {
   const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   const cached = readCache<CityHit>(CITY_CACHE)[cacheKey];
   if (cached) return cached;
-  const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en`);
+  // A slow or stalled lookup gives up after 8 s (that spot is tried again next time)
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 8000);
+  const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en`, { signal: ac.signal }).finally(() => clearTimeout(t));
   if (!res.ok) throw new Error(`Photon ${res.status}`);
   const json = (await res.json()) as { features?: { properties?: Record<string, unknown> }[] };
   const p = json.features?.[0]?.properties;
@@ -111,10 +115,11 @@ export async function tripCities(id: string): Promise<CityHit[]> {
   let failed = false;
   const results = await mapPool(clusterCentres(pts), CONCURRENCY, async (c) => {
     try {
-      return await reverse(c);
+      return (await reverse(c)) ?? nearestKnownCity(c);
     } catch {
+      // Map lookup unreachable: use the nearest well-known city for now, and look again next time
       failed = true;
-      return null;
+      return nearestKnownCity(c);
     }
   });
   const seen = new Set<string>();

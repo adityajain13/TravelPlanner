@@ -25,34 +25,32 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
 
   // Places and cities open each trip, so they load once the page is idle
   const key = counted.map((t) => t.id).join(",");
-  const [loaded, setLoaded] = useState<{
-    key: string;
-    places: number;
-    km: number;
-    cities: Record<string, CityHit[]>;
-  } | null>(null);
+  // Places (from the trips on this device) come back fast; cities need a map lookup per area, so they
+  // load separately and fill in trip by trip, and never hold the places count up
+  const [placesLoaded, setPlacesLoaded] = useState<{ key: string; places: number } | null>(null);
+  const [citiesLoaded, setCitiesLoaded] = useState<{ key: string; cities: Record<string, CityHit[]>; done: boolean } | null>(null);
   useEffect(() => {
     if (!key) return;
     const ids = key.split(",");
     let cancelled = false;
-    const run = () =>
-      void Promise.all(
-        ids.map(async (id) => {
-          const [st, cities] = await Promise.all([
-            loadTripStats(id).catch(() => ({ places: 0, km: 0 })),
-            tripCities(id).catch(() => [] as CityHit[]),
-          ]);
-          return { id, st, cities };
-        }),
-      ).then((all) => {
-        if (cancelled) return;
-        setLoaded({
-          key,
-          places: all.reduce((s, x) => s + x.st.places, 0),
-          km: all.reduce((s, x) => s + x.st.km, 0),
-          cities: Object.fromEntries(all.map((x) => [x.id, x.cities])),
-        });
+    const run = () => {
+      void Promise.all(ids.map((id) => loadTripStats(id).catch(() => ({ places: 0, km: 0 })))).then((all) => {
+        if (!cancelled) setPlacesLoaded({ key, places: all.reduce((s, x) => s + x.places, 0) });
       });
+      const found: Record<string, CityHit[]> = {};
+      void Promise.all(
+        ids.map((id) =>
+          tripCities(id)
+            .catch(() => [] as CityHit[])
+            .then((c) => {
+              found[id] = c;
+              if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: false });
+            }),
+        ),
+      ).then(() => {
+        if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: true });
+      });
+    };
     let handle: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     if ("requestIdleCallback" in window) handle = window.requestIdleCallback(run, { timeout: 2000 });
@@ -64,17 +62,17 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
     };
   }, [key]);
 
-  const stats = loaded?.key === key ? loaded : null;
-  const ready = !key || !!stats;
+  const placeCount = placesLoaded?.key === key ? placesLoaded.places : null;
+  const tripCityLists = citiesLoaded?.key === key ? citiesLoaded.cities : null;
 
   const { countries, cities, places } = useMemo(
     () =>
       placeEntries({
         countries: counted.map((t) => ({ cc: t.countryCode, name: t.destination ?? "", trip: t.title })),
-        cities: stats ? counted.flatMap((t) => (stats.cities[t.id] ?? []).map((c) => ({ ...c, trip: t.title }))) : [],
+        cities: tripCityLists ? counted.flatMap((t) => (tripCityLists[t.id] ?? []).map((c) => ({ ...c, trip: t.title }))) : [],
         manual,
       }),
-    [counted, stats, manual],
+    [counted, tripCityLists, manual],
   );
 
   if (counted.length === 0 && manual.length === 0) return null;
@@ -84,9 +82,9 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
   const cells: { label: string; value: number; pending?: boolean; open?: boolean; onClick?: () => void }[] = [
     { label: "Continents", value: continents },
     { label: "Countries", value: countries.length, onClick: () => setDialog(true), open: true },
-    { label: "Cities", value: cities.length, pending: !ready, onClick: () => setDialog(true), open: true },
+    { label: "Cities", value: cities.length, pending: !!key && !tripCityLists && cities.length === 0, onClick: () => setDialog(true), open: true },
     // Pins on trip days, plus single places added by hand
-    { label: "Places", value: (stats?.places ?? 0) + places.length, pending: !ready, onClick: () => setDialog(true), open: true },
+    { label: "Places", value: (placeCount ?? 0) + places.length, pending: !!key && placeCount === null, onClick: () => setDialog(true), open: true },
   ];
 
   return (

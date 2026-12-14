@@ -18,6 +18,20 @@ export interface Destination {
   countryCode?: string;
 }
 
+/** The nearest city in the built-in list within maxKm of a spot ([lng, lat]); works offline. */
+export function nearestKnownCity([lng, lat]: [number, number], maxKm = 40): { name: string; cc: string } | null {
+  let best: { name: string; cc: string } | null = null;
+  let bestKm = maxKm;
+  for (const [name, cc, x, y] of CITIES) {
+    const dLat = ((y - lat) * Math.PI) / 180;
+    const dLng = ((x - lng) * Math.PI) / 180;
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat * Math.PI) / 180) * Math.cos((y * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(a));
+    if (km < bestKm) (bestKm = km), (best = { name, cc: cc.toLowerCase() });
+  }
+  return best;
+}
+
 export const hasCoords = (d: Destination): d is Destination & { lng: number; lat: number } => d.lng != null && d.lat != null;
 
 /* ---------- built-in list ---------- */
