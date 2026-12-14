@@ -11,7 +11,7 @@ import { fetchInbox, type InboxItem } from "../lib/inbox";
 import { UnmatchedInbox } from "../components/UnmatchedInbox";
 import { db, type TripIndexRow } from "../lib/db";
 import { formatRange, todayISO } from "../lib/dates";
-import { deleteTrip, openTrip, updateMeta } from "../lib/trips";
+import { backfillCover, deleteTrip, openTrip, updateMeta } from "../lib/trips";
 import { statusOf, type TripStatus } from "../lib/tripStatus";
 import { StatusMenu } from "../components/StatusMenu";
 import { useTheme } from "../lib/theme";
@@ -156,6 +156,13 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
   const { email } = useSession();
   const [pending, setPending] = useState<TripIndexRow | null>(null);
   const [open, setOpen] = useState(() => !collapsible || readDoneOpen());
+  // Trips listed before covers were: read each one's cover once, after the list has drawn
+  const missing = trips.filter((t) => t.cover === undefined).map((t) => t.id).join(",");
+  useEffect(() => {
+    if (!missing) return;
+    const h = setTimeout(() => missing.split(",").forEach((id) => void backfillCover(id).catch(() => undefined)), 300);
+    return () => clearTimeout(h);
+  }, [missing]);
   if (trips.length === 0) return null;
   const today = todayISO();
   const toggle = () =>
@@ -190,7 +197,18 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
       {open && (
       <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
         {trips.map((t) => (
-          <li key={t.id} className="group flex items-center transition-colors hover:bg-surface-2 first:rounded-t-2xl last:rounded-b-2xl">
+          <li key={t.id} className="group relative isolate flex items-center overflow-hidden transition-colors hover:bg-surface-2 first:rounded-t-2xl last:rounded-b-2xl">
+            {t.cover && (
+              // The trip's cover, cropped to the right side and fading out before the title
+              <img
+                src={t.cover}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                onError={(e) => (e.currentTarget.style.display = "none")}
+                className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-3/5 object-cover opacity-45 transition-[opacity,scale] duration-500 [mask-image:linear-gradient(to_right,transparent,black_75%)] group-hover:scale-105 group-hover:opacity-60 sm:w-1/2"
+              />
+            )}
             <Link to={`/trip/${t.id}`} className="flex min-w-0 flex-1 items-center gap-4 py-4 pr-2 pl-5">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-display text-lg">{t.title}</p>

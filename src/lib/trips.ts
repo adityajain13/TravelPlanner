@@ -359,12 +359,21 @@ function syncIndex(id: string, doc: Y.Doc) {
     startDate: m.startDate ?? "",
     endDate: m.endDate ?? "",
     status: m.status,
+    cover: m.cover?.thumb ?? m.cover?.url ?? null,
     updatedAt: Date.now(),
   };
   // update() keeps shareToken/role on shared trips; put() only for trips not indexed yet
   void db.trips.update(id, fields).then(async (n) => {
     if (n === 0) await db.trips.put({ id, ...fields });
   });
+}
+
+/** Trip list: fill in the cover photo for trips indexed before covers were listed (touches nothing else). */
+export async function backfillCover(id: string) {
+  const { doc, ready } = openTrip(id);
+  await ready;
+  const c = (doc.getMap("meta").get("cover") ?? null) as import("./images").PlaceImage | null;
+  await db.trips.update(id, { cover: c?.thumb ?? c?.url ?? null });
 }
 
 const readOnly = new WeakSet<Y.Doc>();

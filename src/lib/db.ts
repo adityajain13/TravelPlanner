@@ -19,6 +19,8 @@ export interface TripIndexRow {
   role?: "view" | "edit";
   /** Set when someone else owns this trip and shared it with your account (their email). */
   owner?: string;
+  /** Small cover photo for the trip list (null: the trip has none; unset: not read from the trip yet). Not indexed. */
+  cover?: string | null;
 }
 
 export interface RegionRow {
