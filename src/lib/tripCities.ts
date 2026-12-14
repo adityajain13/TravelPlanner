@@ -12,7 +12,7 @@ export interface CityHit {
 
 /** Stops closer than this (km) to the first stop of a group share one lookup. */
 const CLUSTER_KM = 12;
-const CONCURRENCY = 3;
+const CONCURRENCY = 4;
 const CITY_CACHE = "tp-city-cache"; // "lat,lng" (2 dp) → CityHit
 const TRIP_CACHE = "tp-trip-cities"; // trip id → { sig, cities }
 
@@ -99,6 +99,31 @@ async function mapPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): P
   return out;
 }
 
+const dedupe = (hits: (CityHit | null)[]) => {
+  const seen = new Set<string>();
+  const out: CityHit[] = [];
+  for (const hit of hits) {
+    if (!hit) continue;
+    const k = `${hit.cc ?? ""}|${hit.name.toLowerCase()}`;
+    if (!seen.has(k)) seen.add(k), out.push(hit);
+  }
+  return out;
+};
+
+/**
+ * Instant answer with no network: the last full result if the pins haven't changed, else each area's
+ * cached lookup or the nearest well-known city. tripCities() then refines it.
+ */
+export async function tripCitiesQuick(id: string): Promise<CityHit[]> {
+  const { doc, ready } = openTrip(id);
+  await ready;
+  const pts = pinned(readTrip(doc));
+  const known = readCache<{ sig: string; cities: CityHit[] }>(TRIP_CACHE)[id];
+  if (known?.sig === signature(pts) && known.cities.length) return known.cities;
+  const spots = readCache<CityHit>(CITY_CACHE);
+  return dedupe(clusterCentres(pts).map(([lng, lat]) => spots[`${lat.toFixed(2)},${lng.toFixed(2)}`] ?? nearestKnownCity([lng, lat])));
+}
+
 /**
  * The cities and towns a trip's pinned stops are in, deduped by country and name. Cached per trip
  * (unchanged pins cost nothing) and per spot (a city is looked up once). A trip with a failed lookup
@@ -110,7 +135,7 @@ export async function tripCities(id: string): Promise<CityHit[]> {
   const pts = pinned(readTrip(doc));
   const sig = signature(pts);
   const known = readCache<{ sig: string; cities: CityHit[] }>(TRIP_CACHE)[id];
-  if (known?.sig === sig) return known.cities;
+  if (known?.sig === sig && known.cities.length) return known.cities;
 
   let failed = false;
   const results = await mapPool(clusterCentres(pts), CONCURRENCY, async (c) => {
@@ -122,13 +147,8 @@ export async function tripCities(id: string): Promise<CityHit[]> {
       return nearestKnownCity(c);
     }
   });
-  const seen = new Set<string>();
-  const cities: CityHit[] = [];
-  for (const hit of results) {
-    if (!hit) continue;
-    const k = `${hit.cc ?? ""}|${hit.name.toLowerCase()}`;
-    if (!seen.has(k)) seen.add(k), cities.push(hit);
-  }
-  if (!failed) putCache(TRIP_CACHE, id, { sig, cities });
+  const cities = dedupe(results);
+  // Only a complete, non-empty answer is kept (an empty one is looked up again next time)
+  if (!failed && cities.length) putCache(TRIP_CACHE, id, { sig, cities });
   return cities;
 }

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { TripIndexRow } from "../../lib/db";
 import { loadTripStats } from "../../lib/tripStats";
-import { tripCities, type CityHit } from "../../lib/tripCities";
+import { tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
 import { placeEntries, useVisited } from "../../lib/visited";
 import { statusOf } from "../../lib/tripStatus";
 import { CountUp } from "../motion";
@@ -37,13 +37,19 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
       void Promise.all(ids.map((id) => loadTripStats(id).catch(() => ({ places: 0, km: 0 })))).then((all) => {
         if (!cancelled) setPlacesLoaded({ key, places: all.reduce((s, x) => s + x.places, 0) });
       });
+      // Offline estimate first, so Cities never waits on the map service; then the real lookups replace it trip by trip
       const found: Record<string, CityHit[]> = {};
+      void Promise.all(ids.map((id) => tripCitiesQuick(id).catch(() => [] as CityHit[]))).then((quick) => {
+        if (cancelled) return;
+        ids.forEach((id, i) => (found[id] ??= quick[i]));
+        setCitiesLoaded({ key, cities: { ...found }, done: false });
+      });
       void Promise.all(
         ids.map((id) =>
           tripCities(id)
             .catch(() => [] as CityHit[])
             .then((c) => {
-              found[id] = c;
+              if (c.length || !found[id]?.length) found[id] = c;
               if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: false });
             }),
         ),
