@@ -100,8 +100,6 @@ export interface TripMeta {
   cover?: import("./images").PlaceImage;
   /** The cover photo's dominant hue (0–360), worked out from the photo; `url` is the cover it was read from. */
   coverHue?: { url: string; h: number };
-  /** false: keep the app's green inside this trip instead of a colour from the cover (default on). */
-  coverTheme?: boolean;
   /** Default way of getting between stops (Wanderlog defaults to driving). */
   travelMode?: import("./routing").TravelMode;
   /** Budget: everything is totalled in this currency (ISO code, e.g. "CAD"). */

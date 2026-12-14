@@ -1,0 +1,35 @@
+/* Atlas character: the turning globe spinner. Colours come from the runtime variables only. */
+
+.globe-spinner {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.globe-meridian {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: globe-turn 2.4s ease-in-out infinite;
+}
+.globe-meridian-1 { animation-delay: 0s; }
+.globe-meridian-2 { animation-delay: -0.8s; }
+.globe-meridian-3 { animation-delay: -1.6s; }
+
+@keyframes globe-turn {
+  0%, 100% { transform: scaleX(1); opacity: 0.7; }
+  50% { transform: scaleX(0.05); opacity: 0.25; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .globe-meridian {
+    animation: none;
+  }
+  /* No rotation: the whole globe breathes instead */
+  .globe-spinner {
+    animation: globe-breathe 2.4s ease-in-out infinite;
+  }
+}
+
+@keyframes globe-breathe {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}

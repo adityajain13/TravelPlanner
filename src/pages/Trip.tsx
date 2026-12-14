@@ -128,6 +128,8 @@ import { SharedTextDialog } from "../components/SharedTextDialog";
 import { useNativeBridge } from "./useNativeBridge";
 import { sharedFile, takeShared } from "../lib/native";
 import type { PlanTimes } from "../lib/receiptStop";
+import { useCoverTheme } from "../lib/useCoverTheme";
+import { GlobeSpinner } from "../components/Logo";
 
 const LOADING = "loading" as const;
 
@@ -424,11 +426,17 @@ export function TripPage() {
   // A reload lands back on the same tab and spot
   const todaySec = state && todayISO() >= state.meta.startDate && todayISO() <= state.meta.endDate ? `#${CSS.escape(`sec-day:${todayISO()}`)}` : undefined;
   useRestoreView(id, tab, setTab, scrollRef, !!(ready && row !== LOADING && state && doc && view), todaySec);
+  useCoverTheme(doc, state?.meta, !!readOnly);
   if (row !== LOADING && !shareToken && auth === "out")
     return <Navigate to="/login" replace />;
   if (!ready || row === LOADING)
     return (
-      <div className="grid h-full place-items-center text-muted">Loading…</div>
+      <div className="grid h-full place-items-center text-muted">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <GlobeSpinner size={44} className="text-accent" label="Opening trip" />
+          <p className="text-sm">Opening trip…</p>
+        </div>
+      </div>
     );
   if (!state || !doc || !view)
     return (

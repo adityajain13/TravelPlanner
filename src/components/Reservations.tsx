@@ -27,6 +27,7 @@ import { formatMoney } from "../lib/fx";
 import { inputCls } from "./ui";
 import { LiveLine } from "./LiveFlight";
 import { PeopleChips } from "./Pickers";
+import { EmptyState } from "./EmptyState";
 
 export const RES_ICON: Record<ReservationType, React.ReactNode> = {
   flight: <Plane className="size-4" />,
@@ -117,6 +118,12 @@ export function ReservationsPanel({ doc, state, readOnly, tripId, canForward, wa
             <Inbox className="size-4" /> Imported emails
           </button>
         </div>
+      )}
+
+      {state.reservations.length === 0 && (
+        <EmptyState art="ticket" title="No bookings yet">
+          {readOnly ? "Nothing booked on this trip yet." : "Forward a confirmation email and it lands here, or add one by hand."}
+        </EmptyState>
       )}
 
       {types.map((t) => {

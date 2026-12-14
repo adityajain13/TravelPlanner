@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Loader2, Mail } from "lucide-react";
+import { Mail } from "lucide-react";
+import { GlobeSpinner } from "./Logo";
 import { api, ApiError } from "../lib/api";
 import { Modal } from "./Modal";
 
@@ -57,7 +58,7 @@ export function MailViewer({ inboxId, onClose }: { inboxId: string; onClose: () 
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!mail && !err && (
             <div className="grid place-items-center py-16 text-muted">
-              <Loader2 className="size-6 animate-spin text-accent" />
+              <GlobeSpinner size={28} label="Loading email" className="text-accent" />
             </div>
           )}
           {err && <p className="py-8 text-center text-[14px] text-muted">{err}</p>}

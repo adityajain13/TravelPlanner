@@ -2,7 +2,7 @@
 // photo with the trip's name and dates, plus everything that acts on the whole trip. Full height on the area
 // pages; a slim strip of the same photo once you're inside a day or list.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Cloud, CloudOff, History as HistoryIcon, ImagePlus, Loader2, Redo2, Settings as SettingsIcon, Share2, SlidersHorizontal, Undo2 } from "lucide-react";
+import { ArrowLeft, Cloud, CloudOff, History as HistoryIcon, ImagePlus, Redo2, Settings as SettingsIcon, Share2, SlidersHorizontal, Undo2 } from "lucide-react";
 import type * as Y from "yjs";
 import { updateMeta, type TripMeta } from "../../../lib/trips";
 import type { SyncStatus } from "../../../lib/sync";
@@ -12,6 +12,7 @@ import { Photo } from "../../Photo";
 import { PhotoCredit } from "../../PhotoCredit";
 import { modKey } from "../UndoBars";
 import type { UndoHistory } from "../types";
+import { GlobeSpinner } from "../../Logo";
 
 // Same look as his HeroPill, for the buttons that need a disabled state
 const pill =
@@ -48,7 +49,7 @@ export function TripBar(p: {
     return () => (document.removeEventListener("mousedown", off), window.removeEventListener("keydown", esc));
   }, [open]);
 
-  const syncIcon = p.syncStatus === "online" ? <Cloud /> : p.syncStatus === "offline" ? <CloudOff /> : <Loader2 className="animate-spin" />;
+  const syncIcon = p.syncStatus === "online" ? <Cloud /> : p.syncStatus === "offline" ? <CloudOff /> : <GlobeSpinner size={16} />;
   const actions = (
     <div className="flex shrink-0 items-center gap-1.5">
       {!p.readOnly && (

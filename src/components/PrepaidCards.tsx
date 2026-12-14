@@ -11,6 +11,7 @@ import { CurrencySelect } from "./CurrencySelect";
 import { DateField } from "./DatePicker";
 import { CountUp, SaveLabel, shake, useSaveState, WhyButton } from "./motion";
 import { Chips, PeopleChips, type ChipOption } from "./Pickers";
+import { EmptyState } from "./EmptyState";
 
 const pill = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`;
 const FIELD = "min-w-0 rounded-xl border border-line bg-bg px-3 py-2 text-[15px] outline-none focus:border-accent";
@@ -60,9 +61,9 @@ export function PrepaidCards({ doc, state, readOnly, convert }: { doc: Y.Doc; st
         {!readOnly && cards.length > 0 && !adding && addButton}
       </div>
       {cards.length === 0 && !adding && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-line p-4">
-          <p className="text-sm text-muted">Using Suica or another top-up card? Add it so top-ups aren't counted twice.</p>
-          {addButton}
+        <div className="rounded-xl border border-dashed border-line p-4">
+          <EmptyState compact art="wallet" title="No cards yet">Add a Suica or PASMO to track what's left on it.</EmptyState>
+          <div className="flex justify-center">{addButton}</div>
         </div>
       )}
       {adding && <AddCardForm doc={doc} state={state} onDone={() => setAdding(false)} />}

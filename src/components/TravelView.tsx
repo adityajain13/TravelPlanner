@@ -17,6 +17,7 @@ import { RichText, RichLine } from "./RichText";
 import { NavLink } from "./NavLink";
 import type { Theme } from "../lib/theme";
 import type { Pin, Route } from "./TripMap";
+import { EmptyState } from "./EmptyState";
 
 const TripMap = lazy(() => import("./TripMap").then((m) => ({ default: m.TripMap })));
 
@@ -282,7 +283,11 @@ function DayItems({
 }) {
   return (
     <ol className="mt-3">
-      {day.items.length === 0 && <li className="px-6 py-10 text-center text-muted">Nothing planned this day.</li>}
+      {day.items.length === 0 && (
+        <li>
+          <EmptyState art="compass" title="A blank day">Room to wander. Or nap. Both count.</EmptyState>
+        </li>
+      )}
       {day.items.map((it) => (
         <li key={it.id}>
           {it.kind === "place" && legLine(legs, it.id)}

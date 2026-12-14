@@ -8,6 +8,7 @@ import { bestDay, fitFor } from "../../../lib/protoFit";
 import { formatChip } from "../DayChips";
 import { isMustDo, votesOf, type Group } from "../../../lib/protoIdeas";
 import { Avatar } from "./MentionInput";
+import { EmptyState } from "../../EmptyState";
 
 export type Idea = { item: Item; list: string; days: string[]; group: Group; rough: boolean };
 
@@ -50,7 +51,7 @@ export function IdeasShelf({
         <p className="mt-0.5 text-[12.5px] text-muted">Best fit for this day first</p>
       </div>
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3 [scrollbar-width:thin]">
-        {!ranked.length && <p className="px-1 py-6 text-center text-[13px] text-muted">Every idea is on a day.</p>}
+        {!ranked.length && <EmptyState compact title="Every idea is on a day." />}
         {ranked.map(({ idea, fit, better }) => {
           // A strong reason against (far away) mutes the small reasons for ("Best early")
           const why = (fit.blockers[0]?.weight ?? 0) >= 40 ? undefined : fit.reasons[0];

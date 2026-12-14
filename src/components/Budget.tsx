@@ -8,7 +8,7 @@ import { createPortal } from "react-dom";
 import { DateField } from "./DatePicker";
 import { Modal } from "./Modal";
 import type * as Y from "yjs";
-import { ArrowRight, Camera, ChevronDown, Image as ImageIcon, Loader2, Pencil, Plus, Trash2, Users, X } from "lucide-react";
+import { ArrowRight, Camera, ChevronDown, Image as ImageIcon, Pencil, Plus, Trash2, Users, X } from "lucide-react";
 import { CAT_COLOR, CAT_ICON, CategoryPicker, PeopleChips } from "./Pickers";
 import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, updateItem, updateMeta, walletFor, walletsOf, type CostSplit, type Expense, type ExpenseCategory, type TripState, type Wallet } from "../lib/trips";
 import { formatMoney, useConverter } from "../lib/fx";
@@ -18,6 +18,8 @@ import { PrepaidCards, WalletChips } from "./PrepaidCards";
 import { daysBetween, formatShort, todayISO } from "../lib/dates";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { CountUp, SaveLabel, shake, useSaveState, WhyButton } from "./motion";
+import { EmptyState } from "./EmptyState";
+import { GlobeSpinner } from "./Logo";
 
 /** A list that slides its items into place when they're added, removed or reordered. Keeps the element and classes it's given. */
 function AnimatedList({ className, children, ...rest }: HTMLAttributes<HTMLUListElement> & { children: ReactNode }) {
@@ -766,7 +768,7 @@ function ReceiptPhoto({ photoId, onClose }: { photoId: string; onClose: () => vo
         <button onClick={onClose} className="absolute top-2 right-2 z-10 grid size-9 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80" aria-label="Close">
           <X className="size-4" />
         </button>
-        {!loaded && !failed && <Loader2 className="mx-auto my-16 size-6 animate-spin text-accent" />}
+        {!loaded && !failed && <GlobeSpinner size={28} label="Loading photo" className="mx-auto my-16 block text-accent" />}
         {failed && <p className="rounded-xl bg-surface p-6 text-center text-[14px] text-muted">Couldn't load the photo.</p>}
         <img src={`${API}/receipts/photo/${photoId}`} alt="Receipt" onLoad={() => setLoaded(true)} onError={() => setFailed(true)} className={`max-h-[80vh] w-auto rounded-xl ${loaded ? "" : "hidden"}`} />
       </div>
@@ -825,7 +827,9 @@ function ExpensesSection({
         </div>
       </div>
       {folded ? null : bigLines.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-line p-6 text-center text-sm text-muted">No expenses yet. Reservation costs show up here automatically.</p>
+        <div className="rounded-xl border border-dashed border-line">
+          <EmptyState art="wallet" title="No money spent. Yet.">Reservation costs show up here automatically.</EmptyState>
+        </div>
       ) : (
         <div className="space-y-3">
           {[...byDay].map(([d, ls]) => (

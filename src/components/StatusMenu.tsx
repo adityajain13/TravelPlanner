@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   CalendarCheck,
@@ -21,8 +21,11 @@ export function StatusMenu({
   onPick,
   disabled,
   variant,
+  trigger,
 }: {
   value: TripStatus;
+  /** Shown instead of the pill (the trips page's passport stamp on finished trips). */
+  trigger?: ReactNode;
   onPick?: (s: TripStatus) => void;
   disabled?: boolean;
   variant: "card" | "hero";
@@ -62,14 +65,14 @@ export function StatusMenu({
     ? `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${value === "booked" ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted"}`
     : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/35 px-3.5 py-1.5 font-semibold text-white backdrop-blur hover:bg-black/55";
   const iconClass = card ? "size-3.5" : "size-4";
-  const content = (
+  const content = trigger ?? (
     <>
       <Icon className={iconClass} />
       {STATUS_LABEL[value]}
     </>
   );
 
-  if (!interactive) return <span className={pill}>{content}</span>;
+  if (!interactive) return trigger ? <span aria-label={STATUS_LABEL[value]}>{trigger}</span> : <span className={pill}>{content}</span>;
 
   return (
     <div ref={wrap} className="relative inline-block">
@@ -92,7 +95,8 @@ export function StatusMenu({
           });
           setOpen((o) => !o);
         }}
-        className={`${pill} cursor-pointer transition-colors`}
+        aria-label={trigger ? `${STATUS_LABEL[value]}, change status` : undefined}
+        className={trigger ? "block cursor-pointer rounded-full transition-transform hover:scale-105 active:scale-95" : `${pill} cursor-pointer transition-colors`}
       >
         {content}
       </button>

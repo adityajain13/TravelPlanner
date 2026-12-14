@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
 import { Compass } from "lucide-react";
 import { useTitle } from "../lib/useTitle";
+import "../styles/home.css";
 
 export function NotFound() {
   useTitle("Page not found");
   return (
-    <main className="grid min-h-full place-items-center p-6 text-center">
+    <main className="topo-bg grid min-h-full place-items-center p-6 text-center">
       <div className="max-w-sm space-y-3">
         <Compass className="mx-auto size-10 text-accent" aria-hidden />
         <h1 className="font-display text-3xl">Off the map</h1>

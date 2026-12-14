@@ -13,6 +13,7 @@ import { inkOn } from "../lib/colors";
 import { PROTOMAPS_KEY } from "../lib/mapStyle";
 import type { Theme } from "../lib/theme";
 import type { Pin, Route } from "./TripMap";
+import { EmptyState } from "./EmptyState";
 
 const TripMap = lazy(() => import("./TripMap").then((m) => ({ default: m.TripMap })));
 
@@ -198,7 +199,11 @@ function StopList({ v, places, color }: { v: Version; places: Item[]; color: str
   return (
     <ol className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-2 [scrollbar-width:thin]">
       {v.start && <End e={v.start} label="Start" />}
-      {places.length === 0 && <li className="px-1 py-6 text-center text-[13px] text-muted">Nothing planned yet</li>}
+      {places.length === 0 && (
+        <li>
+          <EmptyState compact art="compass" title="Nothing here yet" />
+        </li>
+      )}
       {places.map((i) =>
         // A navigation point is passed through: a muted line, no number
         i.waypoint ? (

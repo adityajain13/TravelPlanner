@@ -19,6 +19,11 @@ import { SettingsDialog } from "../components/SettingsDialog";
 import { Settings as SettingsIcon } from "lucide-react";
 import { NewTripModalB } from "../components/newtrip/NewTripModalB";
 import { WanderlogImport } from "../components/WanderlogImport";
+import { Greeting } from "../components/home/Greeting";
+import { PhaseBadge, tripPhase } from "../components/home/Countdown";
+import { PassportStamp } from "../components/home/Stamp";
+import { TravelStats } from "../components/home/TravelStats";
+import "../styles/home.css";
 
 export function Home() {
   useTitle("Your trips");
@@ -73,12 +78,14 @@ export function Home() {
     if (!a.startDate || !b.startDate) return a.startDate ? -1 : b.startDate ? 1 : 0;
     return desc ? b.startDate.localeCompare(a.startDate) : a.startDate.localeCompare(b.startDate);
   };
-  const planning = groups.planning.sort(byStart(false));
-  const booked = groups.booked.sort(byStart(false));
-  const done = groups.done.sort(byStart(true));
+  // A trip that's on right now goes first in its group (the sort is stable, so the rest keep their order)
+  const liveFirst = (list: TripIndexRow[]) => list.sort((a, b) => Number(tripPhase(b, today).kind === "live") - Number(tripPhase(a, today).kind === "live"));
+  const planning = liveFirst(groups.planning.sort(byStart(false)));
+  const booked = liveFirst(groups.booked.sort(byStart(false)));
+  const done = liveFirst(groups.done.sort(byStart(true)));
 
   return (
-    <div className="mx-auto min-h-full max-w-3xl px-5 pt-[max(env(safe-area-inset-top),1.5rem)] pb-16">
+    <div className="topo-bg mx-auto min-h-full max-w-3xl px-5 pt-[max(env(safe-area-inset-top),1.5rem)] pb-16">
       <header className="mb-10 flex items-center justify-between">
         <Logo size={30} />
         <div className="flex items-center gap-1">
@@ -88,7 +95,16 @@ export function Home() {
           </button>
           {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
           <button
-            onClick={async () => (await askConfirm({ title: "Sign out on this device?", body: "Your trips stay saved here.", confirmLabel: "Sign out", danger: false, icon: <LogOut /> })) && logout()}
+            onClick={async () => {
+              if (!(await askConfirm({ title: "Sign out on this device?", body: "Your trips stay saved here.", confirmLabel: "Sign out", danger: false, icon: <LogOut /> }))) return;
+              // Login shows a goodbye line once (this tab only)
+              try {
+                sessionStorage.setItem("tp-bye", "1");
+              } catch {
+                /* storage unavailable */
+              }
+              void logout();
+            }}
             className="grid size-9 place-items-center rounded-full text-muted transition-colors hover:bg-surface-2 hover:text-fg"
             aria-label="Sign out"
             title="Sign out"
@@ -98,26 +114,31 @@ export function Home() {
         </div>
       </header>
 
-      <div className="mb-8 flex items-end justify-between gap-4">
-        <h1 className="font-display text-4xl leading-none sm:text-5xl">Your trips</h1>
-        <div className="flex shrink-0 gap-2">
-        {/* Mounted only while there are unmatched emails, so initiallyOpen is read when they arrive */}
-        {unmatched.length > 0 && <UnmatchedInbox items={unmatched} trips={trips ?? []} onChange={loadInbox} initiallyOpen={review} />}
-        <button
-          onClick={() => setImporting(true)}
-          className="flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-sm text-muted hover:border-accent hover:text-fg"
-          title="Import from Wanderlog"
-        >
-          <FileUp className="size-4" /> <span className="max-sm:hidden">Import</span>
-        </button>
-        <button
-          onClick={() => setCreating(true)}
-          className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent"
-        >
-          <Plus className="size-4" /> New trip
-        </button>
+      <div className="mb-8">
+        <Greeting trips={trips ?? []} today={today} />
+        <div className="flex items-end justify-between gap-4">
+          <h1 className="font-display text-4xl leading-none sm:text-5xl">Your trips</h1>
+          <div className="flex shrink-0 gap-2">
+          {/* Mounted only while there are unmatched emails, so initiallyOpen is read when they arrive */}
+          {unmatched.length > 0 && <UnmatchedInbox items={unmatched} trips={trips ?? []} onChange={loadInbox} initiallyOpen={review} />}
+          <button
+            onClick={() => setImporting(true)}
+            className="flex items-center gap-1.5 rounded-full border border-line px-4 py-2 text-sm text-muted hover:border-accent hover:text-fg"
+            title="Import from Wanderlog"
+          >
+            <FileUp className="size-4" /> <span className="max-sm:hidden">Import</span>
+          </button>
+          <button
+            onClick={() => setCreating(true)}
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent"
+          >
+            <Plus className="size-4" /> New trip
+          </button>
+          </div>
         </div>
       </div>
+
+      <TravelStats trips={trips ?? []} today={today} />
 
       {trips && trips.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line p-10 text-center text-muted">
@@ -197,18 +218,29 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
       {open && (
       <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
         {trips.map((t) => (
-          <li key={t.id} className="group relative isolate flex items-center overflow-hidden transition-colors hover:bg-surface-2 first:rounded-t-2xl last:rounded-b-2xl">
+          <li key={t.id} className="group relative isolate flex items-center overflow-hidden transition-colors [--card:var(--surface)] first:rounded-t-2xl last:rounded-b-2xl hover:bg-surface-2 hover:[--card:var(--surface-2)]">
             {t.cover && (
-              // The trip's cover, cropped to the right side and fading out before the title
-              <img
-                src={t.cover}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                onError={(e) => (e.currentTarget.style.display = "none")}
-                className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-3/5 object-cover opacity-45 transition-[opacity,scale] duration-500 [mask-image:linear-gradient(to_right,transparent,black_75%)] group-hover:scale-105 group-hover:opacity-60 sm:w-1/2"
-              />
+              // The trip's cover on the right half; a gradient into the card colour sits over it so the text reads on solid colour
+              <>
+                <img
+                  src={t.cover}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  onError={(e) => (e.currentTarget.style.display = "none")}
+                  className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-3/5 object-cover opacity-90 transition-transform duration-500 group-hover:scale-105 sm:w-1/2"
+                />
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-3/5 sm:w-1/2"
+                  style={{
+                    background:
+                      "linear-gradient(to right, var(--card) 0%, var(--card) 8%, color-mix(in srgb, var(--card) 70%, transparent) 40%, transparent 80%), linear-gradient(color-mix(in srgb, var(--card) 35%, transparent), color-mix(in srgb, var(--card) 35%, transparent))",
+                  }}
+                />
+              </>
             )}
+            {tripPhase(t, today).kind === "live" && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-accent" />}
             <Link to={`/trip/${t.id}`} className="flex min-w-0 flex-1 items-center gap-4 py-4 pr-2 pl-5">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-display text-lg">{t.title}</p>
@@ -221,6 +253,7 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
                     <CalendarDays className="size-3.5" />
                     {formatRange(t.startDate, t.endDate)}
                   </span>
+                  <PhaseBadge phase={tripPhase(t, today)} />
                   {(t.shareToken || t.owner) && (
                     <span className="flex items-center gap-1.5 text-accent">
                       <Users className="size-3.5" />
@@ -237,6 +270,7 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
                 value={statusOf(t.status, t.endDate, today)}
                 disabled={t.role === "view"}
                 onPick={(status) => void pick(t, status)}
+                trigger={statusOf(t.status, t.endDate, today) === "done" ? <PassportStamp trip={t} /> : undefined}
               />
             </div>
             {/* Only the trip's creator can delete it; people it's shared with leave or remove it from this device */}

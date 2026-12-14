@@ -6,6 +6,8 @@ import { BOOKING_ICON } from "./InboxPanel";
 import { BookingDetails } from "./inbox/BookingDetails";
 import { askConfirm } from "./ConfirmDialog";
 import { Modal } from "./Modal";
+import { EmptyState } from "./EmptyState";
+import { GlobeSpinner } from "./Logo";
 
 export const INBOX_ADDRESS = "trips@adityajain.ca";
 /** This trip's own address: mail to trips+<id>@ goes straight to the trip (needs Email Routing subaddressing). */
@@ -249,14 +251,14 @@ function EmailList({
   if (!items)
     return (
       <div className="grid place-items-center py-12 text-muted">
-        <Loader2 className="size-5 animate-spin" />
+        <GlobeSpinner size={32} label="Loading emails" className="text-accent" />
       </div>
     );
   if (shown!.length === 0)
     return (
-      <p className="py-10 text-center text-muted">
-        {scope === "trip" && items.length ? "No emails for this trip yet." : "Nothing forwarded yet."} Send confirmations to <span className="break-all text-fg">{tripAddress(scope === "trip" ? tripId : undefined)}</span>.
-      </p>
+      <EmptyState art="inbox" title="Inbox zero">
+        {scope === "trip" && items.length ? "No emails for this trip yet." : "Nothing forwarded yet."} Send confirmations to <span className="inline-block max-w-full break-all text-fg">{tripAddress(scope === "trip" ? tripId : undefined)}</span>.
+      </EmptyState>
     );
   return (
     <ul className="space-y-2.5">

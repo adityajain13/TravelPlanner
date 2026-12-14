@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { ConfirmHost } from "./components/ConfirmDialog";
 import "./index.css";
+import "./styles/character.css";
 import { SessionProvider } from "./lib/api";
 import { Home } from "./pages/Home";
 import { Login } from "./pages/Login";
@@ -12,6 +13,7 @@ import { NotFound } from "./pages/NotFound";
 import { RouteError, reloadOnce } from "./components/RouteError";
 import "./lib/native";
 import { installPointerEffects } from "./components/motion";
+import { GlobeSpinner } from "./components/Logo";
 
 // Desktop only: magnetic primary buttons and the card spotlight
 installPointerEffects();
@@ -44,7 +46,7 @@ const router = createBrowserRouter(
     { path: "/login", element: <Login />, errorElement: <RouteError /> },
     { path: "/s/:token", element: <ShareJoin />, errorElement: <RouteError /> },
     // Trip page handles its own gate: shared trips open without a login
-    { path: "/trip/:id", element: <Suspense fallback={null}><TripPage /></Suspense>, errorElement: <RouteError /> },
+    { path: "/trip/:id", element: <Suspense fallback={<div className="grid h-dvh place-items-center text-accent"><GlobeSpinner size={44} label="Loading" /></div>}><TripPage /></Suspense>, errorElement: <RouteError /> },
     { path: "*", element: <NotFound /> },
     ...(import.meta.env.DEV ? [{ path: "/proto/interest", element: <Suspense fallback={null}><ProtoInterest /></Suspense> }, { path: "/proto/cards", element: <Suspense fallback={null}><ProtoCards /></Suspense> }] : []),
   ],

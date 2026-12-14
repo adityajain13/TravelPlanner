@@ -1,15 +1,33 @@
 import { useTitle } from "../lib/useTitle";
 import { Logo } from "../components/Logo";
 import { useEffect, useRef, useState, type RefObject } from "react";
+import "../styles/home.css";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Loader2, Mail, Users } from "lucide-react";
 import { api, useSession } from "../lib/api";
 import { inputCls } from "../components/ui";
 import { shake } from "../components/motion";
 
+/** Sign-out leaves a goodbye for the next sign-in page (see Home). Read here; cleared on mount. */
+function readBye(): boolean {
+  try {
+    return sessionStorage.getItem("tp-bye") === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function Login() {
   useTitle("Sign in");
   const { status, setEmail } = useSession();
+  const [bye] = useState(readBye);
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem("tp-bye");
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [email, setEmailInput] = useState("");
@@ -93,6 +111,7 @@ export function Login() {
       error={error}
       invite={invite}
       inviteToken={inviteToken}
+      bye={bye}
       onAccept={accept}
       onRequest={request}
       onEmailChange={setEmailInput}
@@ -113,6 +132,7 @@ function LoginCard({
   error,
   invite,
   inviteToken,
+  bye,
   onAccept,
   onRequest,
   onEmailChange,
@@ -128,6 +148,7 @@ function LoginCard({
   error: string | null;
   invite: { email: string; title: string } | null;
   inviteToken: string | null;
+  bye: boolean;
   onAccept: () => void;
   onRequest: (e?: React.FormEvent) => void;
   onEmailChange: (v: string) => void;
@@ -137,9 +158,10 @@ function LoginCard({
   codeRef: RefObject<HTMLInputElement | null>;
 }) {
   return (
-    <div className="grid min-h-full place-items-center px-5 py-12">
+    <div className="topo-bg grid min-h-full place-items-center px-5 py-12">
       <div className="w-full max-w-sm space-y-6">
         <LoginHeader step={step} email={email} />
+        {bye && <Cheerio />}
 
         {invite ? (
           <InviteCard invite={invite} busy={busy} onAccept={onAccept} />
@@ -156,6 +178,16 @@ function LoginCard({
       </div>
     </div>
   );
+}
+
+/** After signing out: a short goodbye that fades out after a few seconds. */
+function Cheerio() {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    const h = setTimeout(() => setShown(false), 6000);
+    return () => clearTimeout(h);
+  }, []);
+  return <p className={`text-sm text-muted transition-opacity duration-1000 ${shown ? "opacity-100" : "opacity-0"}`}>Cheerio. See you next trip.</p>;
 }
 
 function LoginHeader({ step, email }: { step: "email" | "code"; email: string }) {

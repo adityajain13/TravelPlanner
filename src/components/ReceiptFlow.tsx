@@ -2,7 +2,8 @@ import { fmtTime } from "./TimeField";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "react-router-dom";
-import { ArrowLeft, Camera, Check, CalendarPlus, Loader2, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
+import { GlobeSpinner } from "./Logo";
+import { ArrowLeft, Camera, Check, CalendarPlus, MapPin, Plus, Receipt as ReceiptIcon, Trash2, X } from "lucide-react";
 import type * as Y from "yjs";
 import { saveExpense, walletFor, walletsOf, type Expense, type ExpenseCategory, type Item, type Receipt, type ReceiptItem, type Reservation, type TripState, type Wallet } from "../lib/trips";
 import { travelersOf, walletRates } from "../lib/budget";
@@ -336,7 +337,7 @@ const BACK: Partial<Record<Step, Step>> = {
 function ReadingStep() {
   return (
     <div className="grid place-items-center gap-3 py-16 text-center text-muted">
-      <Loader2 className="size-8 animate-spin text-accent" />
+      <GlobeSpinner size={44} label="Reading receipt" className="text-accent" />
       <p>Reading every line, the tax and the total…</p>
     </div>
   );

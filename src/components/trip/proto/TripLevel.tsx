@@ -9,6 +9,7 @@ import { parseISODate } from "../../../lib/dates";
 import { inkOn } from "../../../lib/colors";
 import { isPrep, placesIn } from "./kinds";
 import type { Scope } from "./ScopeNav";
+import { EmptyState } from "../../EmptyState";
 
 export function TripLevel({
   area,
@@ -58,7 +59,7 @@ export function TripLevel({
       <div className="px-4 pt-6 pb-10">
         <h1 className="px-2 font-display text-[28px] leading-tight">Prep</h1>
         <p className="mt-1 mb-4 px-2 text-[14px] text-muted">Notes and checklists for before you go</p>
-        {!prep.length && <p className="px-2 text-[14px] text-muted">No notes or checklists yet.</p>}
+        {!prep.length && <EmptyState compact title="No notes or checklists yet" />}
         {prep.map((s) =>
           row(
             s.key,

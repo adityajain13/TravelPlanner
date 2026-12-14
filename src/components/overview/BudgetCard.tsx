@@ -3,6 +3,7 @@ import { formatMoney } from "../../lib/fx";
 import type { OverviewTarget, spendSeries } from "../../lib/overview";
 import { Card, ROW_BUTTON } from "./Card";
 import { BudgetSpark } from "./BudgetSpark";
+import { EmptyState } from "../EmptyState";
 
 /** Money so far: what's left (or over) against the budget, with the spend-over-time line. */
 export function BudgetCard({
@@ -38,7 +39,7 @@ export function BudgetCard({
       <p className="mt-1 text-[14px] text-muted">
         {budget ? `${left >= 0 ? "left" : "over"} of ${formatMoney(budget, currency)}` : "spent so far · no budget set"}
       </p>
-      <div className="mt-4 flex min-h-20 flex-1 flex-col justify-center">{spent > 0 ? <BudgetSpark actual={series.actual} plan={series.plan} /> : <p className="py-6 text-center text-[13px] text-muted">Nothing spent yet</p>}</div>
+      <div className="mt-4 flex min-h-20 flex-1 flex-col justify-center">{spent > 0 ? <BudgetSpark actual={series.actual} plan={series.plan} /> : <EmptyState compact title="Nothing spent yet" />}</div>
       {spent > 0 && (
         <p className={`mt-2 text-[12px] ${trendingOver ? "text-amber-400" : "text-muted"}`}>
           Spent {formatMoney(spent, currency)}

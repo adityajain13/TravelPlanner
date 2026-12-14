@@ -18,6 +18,7 @@ import { placesIn } from "./kinds";
 import { isTravelDay } from "../../../lib/protoSlot";
 import { DEFAULT_DAY_START } from "../../../lib/autoTime";
 import type { Idea } from "./IdeasShelf";
+import { EmptyState } from "../../EmptyState";
 
 type Sort = "suggested" | "area" | "fit" | "wanted" | "newest";
 const SORT_LABEL: Record<Sort, string> = { suggested: "Suggested", area: "By area", fit: "Best fit", wanted: "Most wanted", newest: "Newest" };
@@ -430,11 +431,14 @@ export function IdeasHome({
       )}
 
       <div className="mt-3 space-y-2.5">
-        {!shown.length && !(showRough && rough.length) && (
-          <p className="mt-2 rounded-2xl border border-dashed border-line px-4 py-8 text-center text-[14px] text-muted">
-            {ideas.length ? "Every idea here is on a day." : "Nothing yet. Add a place, a link, or a thought above."}
-          </p>
-        )}
+        {!shown.length && !(showRough && rough.length) &&
+          (ideas.length ? (
+            <p className="mt-2 rounded-2xl border border-dashed border-line px-4 py-8 text-center text-[14px] text-muted">Every idea here is on a day.</p>
+          ) : (
+            <div className="mt-2 rounded-2xl border border-dashed border-line">
+              <EmptyState art="suitcase" title="The idea pile is empty">Drop in a place, a link, or a half-baked thought.</EmptyState>
+            </div>
+          ))}
         {list}
       </div>
 
