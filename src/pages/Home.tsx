@@ -272,6 +272,7 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
                 disabled={t.role === "view"}
                 onPick={(status) => void pick(t, status)}
                 trigger={statusOf(t.status, t.endDate, today) === "done" ? <PassportStamp trip={t} /> : undefined}
+                live={tripPhase(t, today).kind === "live"}
               />
             </div>
             {/* Only the trip's creator can delete it; people it's shared with leave or remove it from this device */}

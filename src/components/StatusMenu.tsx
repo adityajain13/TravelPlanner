@@ -5,6 +5,7 @@ import {
   Check,
   CircleCheck,
   PencilRuler,
+  Plane,
   type LucideIcon,
 } from "lucide-react";
 import { STATUSES, STATUS_LABEL, type TripStatus } from "../lib/tripStatus";
@@ -22,7 +23,10 @@ export function StatusMenu({
   disabled,
   variant,
   trigger,
+  live,
 }: {
+  /** The trip is happening now: the pill says so instead of its status (the menu still sets the status). */
+  live?: boolean;
   value: TripStatus;
   /** Shown instead of the pill (the trips page's passport stamp on finished trips). */
   trigger?: ReactNode;
@@ -59,16 +63,16 @@ export function StatusMenu({
     };
   }, [open]);
 
-  const Icon = ICON[value];
+  const Icon = live ? Plane : ICON[value];
   const card = variant === "card";
   const pill = card
-    ? `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${value === "booked" ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted"}`
+    ? `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${live || value === "booked" ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted"}`
     : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/35 px-3.5 py-1.5 font-semibold text-white backdrop-blur hover:bg-black/55";
   const iconClass = card ? "size-3.5" : "size-4";
   const content = trigger ?? (
     <>
       <Icon className={iconClass} />
-      {STATUS_LABEL[value]}
+      {live ? "On the trip" : STATUS_LABEL[value]}
     </>
   );
 
