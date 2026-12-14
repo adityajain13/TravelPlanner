@@ -1,3 +1,4 @@
+import type { Greeting } from "../lib/greeting";
 import { useTitle } from "../lib/useTitle";
 import { Logo } from "../components/Logo";
 import { useEffect, useRef, useState, type RefObject } from "react";
@@ -9,11 +10,13 @@ import { inputCls } from "../components/ui";
 import { shake } from "../components/motion";
 
 /** Sign-out leaves a goodbye for the next sign-in page (see Home). Read here; cleared on mount. */
-function readBye(): boolean {
+function readBye(): Greeting | null {
   try {
-    return sessionStorage.getItem("tp-bye") === "1";
+    const v = sessionStorage.getItem("tp-bye");
+    const g = v ? (JSON.parse(v) as Greeting | null) : null;
+    return g && typeof g.text === "string" ? g : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -148,7 +151,7 @@ function LoginCard({
   error: string | null;
   invite: { email: string; title: string } | null;
   inviteToken: string | null;
-  bye: boolean;
+  bye: Greeting | null;
   onAccept: () => void;
   onRequest: (e?: React.FormEvent) => void;
   onEmailChange: (v: string) => void;
@@ -161,7 +164,7 @@ function LoginCard({
     <div className="topo-bg grid min-h-full place-items-center px-5 py-12">
       <div className="w-full max-w-sm space-y-6">
         <LoginHeader step={step} email={email} />
-        {bye && <Cheerio />}
+        {bye && <Goodbye bye={bye} />}
 
         {invite ? (
           <InviteCard invite={invite} busy={busy} onAccept={onAccept} />
@@ -181,13 +184,18 @@ function LoginCard({
 }
 
 /** After signing out: a short goodbye that fades out after a few seconds. */
-function Cheerio() {
+function Goodbye({ bye }: { bye: Greeting }) {
   const [shown, setShown] = useState(true);
   useEffect(() => {
     const h = setTimeout(() => setShown(false), 6000);
     return () => clearTimeout(h);
   }, []);
-  return <p className={`text-sm text-muted transition-opacity duration-1000 ${shown ? "opacity-100" : "opacity-0"}`}>Cheerio. See you next trip.</p>;
+  return (
+    <p className={`text-sm text-muted transition-opacity duration-1000 ${shown ? "opacity-100" : "opacity-0"}`}>
+      <span className="font-semibold text-fg">{bye.text}</span>
+      {bye.meaning && <> · {bye.meaning}</>}. See you next trip.
+    </p>
+  );
 }
 
 function LoginHeader({ step, email }: { step: "email" | "code"; email: string }) {

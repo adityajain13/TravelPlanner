@@ -200,3 +200,46 @@ export function greeting(cc: string | undefined, hour: number, name?: string): G
   const text = template.replace("{name}", name ? `, ${name}` : "");
   return meaning ? { text, meaning } : { text };
 }
+
+/** Goodbyes by country, [day, night]; the meaning is shown when it isn't English. */
+const FAREWELLS: Record<string, [[string, string?], [string, string?]?]> = {
+  jp: [["Sayōnara", "goodbye"], ["Oyasumi", "good night"]],
+  kr: [["Annyeonghi gaseyo", "goodbye"]],
+  cn: [["Zàijiàn", "goodbye"]],
+  tw: [["Zàijiàn", "goodbye"]],
+  hk: [["Zàijiàn", "goodbye"]],
+  sg: [["Zàijiàn", "goodbye"]],
+  fr: [["Au revoir", "goodbye"], ["Bonne nuit", "good night"]],
+  be: [["Au revoir", "goodbye"], ["Bonne nuit", "good night"]],
+  es: [["Adiós", "goodbye"], ["Buenas noches", "good night"]],
+  mx: [["Adiós", "goodbye"], ["Buenas noches", "good night"]],
+  ar: [["Chau", "bye"], ["Buenas noches", "good night"]],
+  co: [["Adiós", "goodbye"], ["Buenas noches", "good night"]],
+  cl: [["Chao", "bye"], ["Buenas noches", "good night"]],
+  pe: [["Adiós", "goodbye"], ["Buenas noches", "good night"]],
+  it: [["Arrivederci", "goodbye"], ["Buonanotte", "good night"]],
+  de: [["Tschüss", "bye"], ["Gute Nacht", "good night"]],
+  at: [["Servus", "bye"], ["Gute Nacht", "good night"]],
+  ch: [["Uf Wiederluege", "goodbye"]],
+  pt: [["Adeus", "goodbye"], ["Boa noite", "good night"]],
+  br: [["Tchau", "bye"], ["Boa noite", "good night"]],
+  nl: [["Doei", "bye"], ["Welterusten", "sleep well"]],
+  th: [["Laa gòn", "goodbye"]],
+  vn: [["Tạm biệt", "goodbye"]],
+  in: [["Phir milenge", "see you again"]],
+  gr: [["Antío", "goodbye"], ["Kaliníchta", "good night"]],
+  tr: [["Hoşça kal", "goodbye"], ["İyi geceler", "good night"]],
+  ie: [["Slán", "goodbye"]],
+  au: [["Catch ya later"]],
+  nz: [["Catch ya later"]],
+  us: [["See ya"]],
+  gb: [["Cheerio"]],
+};
+
+/** What the sign-in page says after you sign out: a goodbye for the same place the greeting uses. */
+export function farewell(cc: string | undefined, hour: number): Greeting {
+  const row = cc ? FAREWELLS[cc.toLowerCase()] : undefined;
+  const night = dayPart(hour) === "night";
+  const [text, meaning] = (row && (night && row[1] ? row[1] : row[0])) ?? (night ? ["Good night"] : ["Bye for now"]);
+  return meaning ? { text, meaning } : { text };
+}

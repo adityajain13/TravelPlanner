@@ -19,7 +19,8 @@ import { SettingsDialog } from "../components/SettingsDialog";
 import { Settings as SettingsIcon } from "lucide-react";
 import { NewTripModalB } from "../components/newtrip/NewTripModalB";
 import { WanderlogImport } from "../components/WanderlogImport";
-import { Greeting } from "../components/home/Greeting";
+import { Greeting, greetingCountry } from "../components/home/Greeting";
+import { farewell } from "../lib/greeting";
 import { PhaseBadge, tripPhase } from "../components/home/Countdown";
 import { PassportStamp } from "../components/home/Stamp";
 import { TravelStats } from "../components/home/TravelStats";
@@ -97,9 +98,9 @@ export function Home() {
           <button
             onClick={async () => {
               if (!(await askConfirm({ title: "Sign out on this device?", body: "Your trips stay saved here.", confirmLabel: "Sign out", danger: false, icon: <LogOut /> }))) return;
-              // Login shows a goodbye line once (this tab only)
+              // Login shows a goodbye line once (this tab only), in the same place's words as the greeting
               try {
-                sessionStorage.setItem("tp-bye", "1");
+                sessionStorage.setItem("tp-bye", JSON.stringify(farewell(greetingCountry(trips ?? [], todayISO()), new Date().getHours())));
               } catch {
                 /* storage unavailable */
               }
