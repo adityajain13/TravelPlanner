@@ -1,19 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
+import { Plus } from "lucide-react";
 import type { TripIndexRow } from "../../lib/db";
-import { daysBetween } from "../../lib/dates";
 import { loadTripStats } from "../../lib/tripStats";
+import { tripCities, type CityHit } from "../../lib/tripCities";
+import { placeEntries, useVisited } from "../../lib/visited";
 import { statusOf } from "../../lib/tripStatus";
 import { CountUp } from "../motion";
-
-/** Days a trip counts: up to and including today while it's running, all of it once it's over. */
-function daysCounted(t: TripIndexRow, today: string) {
-  const last = t.startDate <= today && t.endDate > today ? today : t.endDate;
-  return daysBetween(t.startDate, last).length;
-}
+import { PlacesBeen } from "./PlacesBeen";
 
 const int = (n: number) => Math.round(n).toLocaleString();
 
-/** Countries, days away, places and km across the user's finished or running trips, shown as a boarding-pass strip. */
+/** Countries, cities, places and km across the user's finished or running trips, plus places added by hand. Boarding-pass strip. */
 export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: string }) {
   const counted = useMemo(
     () =>
@@ -22,20 +19,38 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
       ),
     [trips, today],
   );
-  const countries = new Set(counted.map((t) => t.countryCode || t.destination?.trim().toLowerCase()).filter(Boolean)).size;
-  const days = counted.reduce((sum, t) => sum + daysCounted(t, today), 0);
+  const { places: manual, add, remove } = useVisited();
+  const [dialog, setDialog] = useState(false);
 
-  // Places and km open each trip, so they load once the page is idle
+  // Places, km and cities open each trip, so they load once the page is idle
   const key = counted.map((t) => t.id).join(",");
-  const [loaded, setLoaded] = useState<{ key: string; places: number; km: number } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    key: string;
+    places: number;
+    km: number;
+    cities: Record<string, CityHit[]>;
+  } | null>(null);
   useEffect(() => {
     if (!key) return;
     const ids = key.split(",");
     let cancelled = false;
     const run = () =>
-      void Promise.all(ids.map((id) => loadTripStats(id).catch(() => ({ places: 0, km: 0 })))).then((all) => {
+      void Promise.all(
+        ids.map(async (id) => {
+          const [st, cities] = await Promise.all([
+            loadTripStats(id).catch(() => ({ places: 0, km: 0 })),
+            tripCities(id).catch(() => [] as CityHit[]),
+          ]);
+          return { id, st, cities };
+        }),
+      ).then((all) => {
         if (cancelled) return;
-        setLoaded({ key, places: all.reduce((s, x) => s + x.places, 0), km: all.reduce((s, x) => s + x.km, 0) });
+        setLoaded({
+          key,
+          places: all.reduce((s, x) => s + x.st.places, 0),
+          km: all.reduce((s, x) => s + x.st.km, 0),
+          cities: Object.fromEntries(all.map((x) => [x.id, x.cities])),
+        });
       });
     let handle: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -48,28 +63,71 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
     };
   }, [key]);
 
-  if (counted.length === 0) return null;
-  const ready = loaded?.key === key;
-  const cells: { label: string; value: number; format: (n: number) => string; pending?: boolean }[] = [
-    { label: "Countries", value: countries, format: int },
-    { label: "Days away", value: days, format: int },
-    { label: "Places", value: ready ? loaded.places : 0, format: int, pending: !ready },
-    { label: "Km", value: ready ? loaded.km : 0, format: int, pending: !ready },
+  const stats = loaded?.key === key ? loaded : null;
+  const ready = !key || !!stats;
+
+  const { countries, cities } = useMemo(
+    () =>
+      placeEntries({
+        countries: counted.map((t) => ({ cc: t.countryCode, name: t.destination ?? "", trip: t.title })),
+        cities: stats ? counted.flatMap((t) => (stats.cities[t.id] ?? []).map((c) => ({ ...c, trip: t.title }))) : [],
+        manual,
+      }),
+    [counted, stats, manual],
+  );
+
+  if (counted.length === 0 && manual.length === 0) return null;
+
+  const cells: { label: string; value: number; pending?: boolean; open?: boolean; onClick?: () => void }[] = [
+    { label: "Countries", value: countries.length, onClick: () => setDialog(true), open: true },
+    { label: "Cities", value: cities.length, pending: !ready, onClick: () => setDialog(true), open: true },
+    { label: "Places", value: stats?.places ?? 0, pending: !ready },
+    { label: "Km", value: stats?.km ?? 0, pending: !ready },
   ];
 
   return (
-    <section aria-label="Travel stats" className="mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface/80">
-      {cells.map((c) => (
-        <div key={c.label} className="min-w-0 border-l border-dashed border-line px-2 py-3 first:border-l-0 sm:px-5 sm:py-4">
-          <p className="truncate text-[10px] font-semibold tracking-wider text-muted uppercase sm:text-[11px] sm:tracking-widest">{c.label}</p>
-          <p className="relative mt-1 font-display text-xl leading-none sm:text-2xl">
-            <span className={c.pending ? "invisible" : ""}>
-              <CountUp value={c.value} format={c.format} />
-            </span>
-            {c.pending && <span className="absolute inset-0 text-muted">–</span>}
-          </p>
-        </div>
-      ))}
-    </section>
+    <>
+      <section aria-label="Travel stats" className="mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface/80">
+        {cells.map((c) => {
+          const inner = (
+            <>
+              <p className="truncate text-[10px] font-semibold tracking-wider text-muted uppercase sm:text-[11px] sm:tracking-widest">{c.label}</p>
+              <p className="relative mt-1 font-display text-xl leading-none sm:text-2xl">
+                <span className={c.pending ? "invisible" : ""}>
+                  <CountUp value={c.value} format={int} />
+                </span>
+                {c.pending && <span className="absolute inset-0 text-muted">–</span>}
+              </p>
+              {c.open && <Plus aria-hidden className="absolute right-1.5 bottom-1.5 size-3 text-muted opacity-60 sm:right-2.5 sm:bottom-2.5" />}
+            </>
+          );
+          return c.open ? (
+            <button
+              key={c.label}
+              type="button"
+              onClick={c.onClick}
+              title={`${c.label}: see the list`}
+              className="group relative min-w-0 border-l border-dashed border-line px-2 py-3 text-left first:border-l-0 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset focus-visible:outline-none sm:px-5 sm:py-4"
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={c.label} className="relative min-w-0 border-l border-dashed border-line px-2 py-3 first:border-l-0 sm:px-5 sm:py-4">
+              {inner}
+            </div>
+          );
+        })}
+      </section>
+      {dialog && (
+        <PlacesBeen
+          countries={countries}
+          cities={cities}
+          empty={manual.length === 0}
+          onAdd={add}
+          onRemove={remove}
+          onClose={() => setDialog(false)}
+        />
+      )}
+    </>
   );
 }

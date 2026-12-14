@@ -1,0 +1,129 @@
+import { openTrip, readTrip, daySection, type TripState } from "./trips";
+import { distanceKm } from "./geocode";
+import { daysBetween } from "./dates";
+
+/** A city or town a trip's pinned stops fall in. */
+export interface CityHit {
+  name: string;
+  /** Lowercase ISO country code. */
+  cc?: string;
+}
+
+/** Stops closer than this (km) to the first stop of a group share one lookup. */
+const CLUSTER_KM = 12;
+const CONCURRENCY = 3;
+const CITY_CACHE = "tp-city-cache"; // "lat,lng" (2 dp) → CityHit
+const TRIP_CACHE = "tp-trip-cities"; // trip id → { sig, cities }
+
+type Pt = [number, number]; // [lng, lat]
+
+function readCache<T>(key: string): Record<string, T> {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? "null");
+    return v && typeof v === "object" ? (v as Record<string, T>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function putCache<T>(key: string, id: string, value: T) {
+  try {
+    localStorage.setItem(key, JSON.stringify({ ...readCache<T>(key), [id]: value }));
+  } catch {
+    /* storage full or blocked: the lookup just runs again next time */
+  }
+}
+
+/** Pinned stops on the trip's days, as [lng, lat] (same rule as tripStats). */
+function pinned(state: TripState): Pt[] {
+  const { startDate, endDate } = state.meta;
+  const out: Pt[] = [];
+  for (const date of startDate && endDate ? daysBetween(startDate, endDate) : []) {
+    const key = daySection(date);
+    for (const it of state.items) if (it.section === key && it.lat != null && it.lng != null) out.push([it.lng, it.lat]);
+  }
+  return out;
+}
+
+/** Cheap fingerprint of the pinned coordinates: changes when stops are added, moved or removed. */
+function signature(pts: Pt[]) {
+  const lat = pts.reduce((s, p) => s + p[1], 0);
+  const lng = pts.reduce((s, p) => s + p[0], 0);
+  return `${pts.length}|${lat.toFixed(3)}|${lng.toFixed(3)}`;
+}
+
+/** Greedy grouping: a stop joins the first group whose first stop is within CLUSTER_KM; centre = mean. */
+function clusterCentres(pts: Pt[]): Pt[] {
+  const groups: Pt[][] = [];
+  for (const p of pts) {
+    const g = groups.find((grp) => distanceKm(grp[0], p) <= CLUSTER_KM);
+    if (g) g.push(p);
+    else groups.push([p]);
+  }
+  return groups.map((g) => [g.reduce((s, p) => s + p[0], 0) / g.length, g.reduce((s, p) => s + p[1], 0) / g.length]);
+}
+
+/** Photon's reverse lookup for one spot. Null when nothing named is there; throws on network or HTTP failure. */
+async function reverse([lng, lat]: Pt): Promise<CityHit | null> {
+  const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const cached = readCache<CityHit>(CITY_CACHE)[cacheKey];
+  if (cached) return cached;
+  const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en`);
+  if (!res.ok) throw new Error(`Photon ${res.status}`);
+  const json = (await res.json()) as { features?: { properties?: Record<string, unknown> }[] };
+  const p = json.features?.[0]?.properties;
+  if (!p) return null;
+  const name = [p.city, p.town, p.village, p.county, p.state, p.name].find((v): v is string => typeof v === "string" && v.trim() !== "");
+  if (!name) return null;
+  const hit: CityHit = { name: name.trim(), cc: typeof p.countrycode === "string" ? p.countrycode.toLowerCase() : undefined };
+  putCache(CITY_CACHE, cacheKey, hit);
+  return hit;
+}
+
+/** Runs fn over items, at most n at a time, keeping the input order in the results. */
+async function mapPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+
+/**
+ * The cities and towns a trip's pinned stops are in, deduped by country and name. Cached per trip
+ * (unchanged pins cost nothing) and per spot (a city is looked up once). A trip with a failed lookup
+ * is not cached, so it is tried again next time; failed spots are skipped.
+ */
+export async function tripCities(id: string): Promise<CityHit[]> {
+  const { doc, ready } = openTrip(id);
+  await ready;
+  const pts = pinned(readTrip(doc));
+  const sig = signature(pts);
+  const known = readCache<{ sig: string; cities: CityHit[] }>(TRIP_CACHE)[id];
+  if (known?.sig === sig) return known.cities;
+
+  let failed = false;
+  const results = await mapPool(clusterCentres(pts), CONCURRENCY, async (c) => {
+    try {
+      return await reverse(c);
+    } catch {
+      failed = true;
+      return null;
+    }
+  });
+  const seen = new Set<string>();
+  const cities: CityHit[] = [];
+  for (const hit of results) {
+    if (!hit) continue;
+    const k = `${hit.cc ?? ""}|${hit.name.toLowerCase()}`;
+    if (!seen.has(k)) seen.add(k), cities.push(hit);
+  }
+  if (!failed) putCache(TRIP_CACHE, id, { sig, cities });
+  return cities;
+}
