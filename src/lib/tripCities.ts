@@ -64,7 +64,7 @@ function clusterCentres(pts: Pt[]): Pt[] {
 }
 
 /** Photon's reverse lookup for one spot. Null when nothing named is there; throws on network or HTTP failure. */
-async function reverse([lng, lat]: Pt): Promise<CityHit | null> {
+export async function reverse([lng, lat]: Pt): Promise<CityHit | null> {
   const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   const cached = readCache<CityHit>(CITY_CACHE)[cacheKey];
   if (cached) return cached;

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/** A country or city you've been to, added by hand (trips count on their own). */
+/** A country, city or single place (a landmark, a restaurant) you've been to, added by hand (trips count on their own). */
 export interface VisitedPlace {
   id: string;
   name: string;
-  kind: "city" | "country";
+  kind: "city" | "country" | "place";
+  /** Places: the city it's in, when known. */
+  city?: string;
   cc?: string;
   lat?: number;
   lng?: number;
@@ -15,7 +17,7 @@ export interface VisitedPlace {
 /** One row of the "Places you've been" lists: from a trip, from a manual place, or both. */
 export interface PlaceEntry {
   key: string;
-  kind: "city" | "country";
+  kind: "city" | "country" | "place";
   name: string;
   cc?: string;
   /** Title of the first trip it came from (shown as a hover note). */
@@ -41,6 +43,9 @@ export function countryName(cc: string) {
 
 export const countryKey = (cc: string | undefined, name: string) => (cc ? cc.toLowerCase() : `name:${name.trim().toLowerCase()}`);
 export const cityKey = (name: string, cc?: string) => `${(cc ?? "").toLowerCase()}|${name.trim().toLowerCase()}`;
+/** Same name within ~1 km counts as the same place. */
+export const placeKey = (name: string, lat?: number, lng?: number) =>
+  `place|${name.trim().toLowerCase()}|${lat != null ? lat.toFixed(2) : ""},${lng != null ? lng.toFixed(2) : ""}`;
 
 /**
  * Countries and cities across the trips and the manual places, each once. A manual place shadows the
@@ -50,9 +55,10 @@ export function placeEntries(input: {
   countries: { cc?: string; name: string; trip?: string }[];
   cities: { name: string; cc?: string; trip?: string }[];
   manual: VisitedPlace[];
-}): { countries: PlaceEntry[]; cities: PlaceEntry[] } {
+}): { countries: PlaceEntry[]; cities: PlaceEntry[]; places: PlaceEntry[] } {
   const countries = new Map<string, PlaceEntry>();
   const cities = new Map<string, PlaceEntry>();
+  const places = new Map<string, PlaceEntry>();
   const country = (cc: string | undefined, name: string, trip?: string) => {
     if (!cc && !name.trim()) return undefined;
     const key = countryKey(cc, name);
@@ -69,7 +75,11 @@ export function placeEntries(input: {
     if (!cities.has(key)) cities.set(key, { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip });
   }
   for (const p of input.manual) {
-    if (p.kind === "country") {
+    if (p.kind === "place") {
+      if (p.cc) country(p.cc, "");
+      const key = placeKey(p.name, p.lat, p.lng);
+      if (!places.has(key)) places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.city, manual: p });
+    } else if (p.kind === "country") {
       const e = country(p.cc, p.name);
       if (e) e.manual = p;
     } else {
@@ -80,7 +90,7 @@ export function placeEntries(input: {
       e.manual = p;
     }
   }
-  return { countries: [...countries.values()], cities: [...cities.values()] };
+  return { countries: [...countries.values()], cities: [...cities.values()], places: [...places.values()] };
 }
 
 /* ---------- storage: local copy first, server when reachable ---------- */

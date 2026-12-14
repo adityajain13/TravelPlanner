@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Globe2, Loader2, Search, X } from "lucide-react";
+import { Globe2, Loader2, MapPin, Search, X } from "lucide-react";
 import { Modal } from "../Modal";
 import { hasCoords, resolveDestination, searchDestinations, type Destination } from "../../lib/destinations";
-import { cityKey, countryKey, countryName, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
+import { cityKey, countryKey, countryName, placeKey, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
+import { searchPlaces, type GeoHit } from "../../lib/geocode";
+import { reverse } from "../../lib/tripCities";
+
+/** Destination kinds that count as a country or a city (towns, regions and the like count as cities). */
+const AREA_KINDS = new Set(["country", "city", "town", "village", "locality", "district", "county", "state", "region", "island", "municipality"]);
+
+/** A search result: a city or country, or a single place (landmark, restaurant…). */
+type Result = { type: "dest"; d: Destination } | { type: "spot"; h: GeoHit };
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const byName = (a: PlaceEntry, b: PlaceEntry) => a.name.localeCompare(b.name);
@@ -11,6 +19,7 @@ const byName = (a: PlaceEntry, b: PlaceEntry) => a.name.localeCompare(b.name);
 export function PlacesBeen({
   countries,
   cities,
+  places,
   empty,
   onAdd,
   onRemove,
@@ -18,6 +27,8 @@ export function PlacesBeen({
 }: {
   countries: PlaceEntry[];
   cities: PlaceEntry[];
+  /** Single places added by hand (pins on trips only count, they aren't listed). */
+  places: PlaceEntry[];
   /** No manual places yet: show the hint. */
   empty: boolean;
   onAdd: (p: VisitedPlace) => void;
@@ -25,7 +36,7 @@ export function PlacesBeen({
   onClose: () => void;
 }) {
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<Destination[]>([]);
+  const [results, setResults] = useState<Result[]>([]);
   const [status, setStatus] = useState<"idle" | "searching" | "done" | "none">("idle");
   const [picking, setPicking] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
@@ -42,8 +53,25 @@ export function PlacesBeen({
     const ac = new AbortController();
     setStatus("searching");
     const t = setTimeout(() => {
-      searchDestinations(term, ac.signal)
-        .then((r) => {
+      // Cities and countries first, then single places; either search may fail on its own
+      Promise.all([
+        searchDestinations(term, ac.signal).catch(() => [] as Destination[]),
+        searchPlaces(term, { signal: ac.signal }).catch(() => [] as GeoHit[]),
+      ])
+        .then(([dests, found]) => {
+          let spots = found;
+          if (ac.signal.aborted) return;
+          // Anything the city search finds that isn't a country or city-like area counts as a single place
+          const areas = dests.filter((d) => AREA_KINDS.has(d.kind));
+          const asSpots: GeoHit[] = dests
+            .filter((d) => !AREA_KINDS.has(d.kind) && hasCoords(d))
+            .map((d) => ({ name: d.name, lat: d.lat!, lng: d.lng!, countryCode: d.countryCode, address: d.context }));
+          spots = [...asSpots, ...spots];
+          const seen = new Set(areas.map((d) => d.name.toLowerCase()));
+          const r: Result[] = [
+            ...areas.slice(0, 5).map((d) => ({ type: "dest" as const, d })),
+            ...spots.filter((h) => !seen.has(h.name.toLowerCase())).slice(0, 5).map((h) => ({ type: "spot" as const, h })),
+          ];
           setResults(r);
           setStatus(r.length ? "done" : "none");
         })
@@ -77,6 +105,28 @@ export function PlacesBeen({
     return cities.find((e) => e.key === cityKey(d.name, cc));
   };
 
+  // Adding something smaller brings the bigger places along (a place → its city and country), unless they're shown already
+  const addCountry = (cc: string, fallback?: string) => {
+    if (countries.some((e) => e.key === countryKey(cc, ""))) return;
+    const named = countryName(cc);
+    onAdd({ id: newId(), name: named === cc.toUpperCase() && fallback ? fallback : named, kind: "country", cc, addedAt: Date.now() });
+  };
+
+  async function pickSpot(h: GeoHit) {
+    const key = placeKey(h.name, h.lat, h.lng);
+    setQ("");
+    setResults([]);
+    if (places.some((e) => e.key === key)) return highlight(key);
+    setPicking(true);
+    const where = await reverse([h.lng, h.lat]).catch(() => null);
+    const cc = (h.countryCode ?? where?.cc)?.toLowerCase();
+    const city = where?.name && where.name.toLowerCase() !== h.name.toLowerCase() ? where.name : undefined;
+    onAdd({ id: newId(), name: h.name, kind: "place", city, cc, lat: h.lat, lng: h.lng, addedAt: Date.now() });
+    if (city && !cities.some((e) => e.key === cityKey(city, cc))) onAdd({ id: newId(), name: city, kind: "city", cc, addedAt: Date.now() });
+    if (cc) addCountry(cc);
+    setPicking(false);
+  }
+
   async function pick(d: Destination) {
     const hit = existing(d);
     setQ("");
@@ -90,11 +140,7 @@ export function PlacesBeen({
     const coords = hasCoords(place) ? { lat: place.lat, lng: place.lng } : {};
     onAdd({ id: newId(), name: place.name, kind, cc, ...coords, addedAt: Date.now() });
     // A city brings its country along, unless the country is already shown
-    if (kind === "city" && cc && !countries.some((e) => e.key === countryKey(cc, ""))) {
-      const named = countryName(cc);
-      const name = named === cc.toUpperCase() ? d.context || named : named;
-      onAdd({ id: newId(), name, kind: "country", cc, addedAt: Date.now() });
-    }
+    if (kind === "city" && cc) addCountry(cc, d.context);
     setPicking(false);
   }
 
@@ -107,13 +153,13 @@ export function PlacesBeen({
       <div ref={body} className="space-y-6">
         <div>
           <label className="relative block">
-            <span className="sr-only">Add a city or country you've been to</span>
+            <span className="sr-only">Add a place, city or country you've been to</span>
             <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
             <input
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Add a city or country you've been to"
+              placeholder="Add a place, city or country"
               disabled={picking}
               className="w-full rounded-full border border-line bg-bg py-2.5 pr-4 pl-10 text-[15px] placeholder:text-muted focus:border-accent focus:outline-none"
             />
@@ -124,19 +170,24 @@ export function PlacesBeen({
               {status === "none" && <p className="px-4 py-3 text-sm text-muted">No matches</p>}
               {results.length > 0 && (
                 <ul className="max-h-60 overflow-y-auto">
-                  {results.map((d, i) => (
-                    <li key={`${d.kind}-${d.countryCode ?? ""}-${d.name}-${i}`} className="border-t border-line first:border-t-0">
-                      <button
-                        type="button"
-                        onClick={() => pick(d)}
-                        disabled={picking}
-                        className="flex w-full items-baseline gap-2 px-4 py-2.5 text-left text-[15px] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:opacity-60"
-                      >
-                        <span className="min-w-0 truncate">{d.name}</span>
-                        <span className="min-w-0 truncate text-[13px] text-muted">{d.context || (d.kind === "country" ? "Country" : d.kind)}</span>
-                      </button>
-                    </li>
-                  ))}
+                  {results.map((r, i) => {
+                    const name = r.type === "dest" ? r.d.name : r.h.name;
+                    const note = r.type === "dest" ? r.d.context || (r.d.kind === "country" ? "Country" : r.d.kind) : r.h.address || "Place";
+                    return (
+                      <li key={`${r.type}-${name}-${i}`} className="border-t border-line first:border-t-0">
+                        <button
+                          type="button"
+                          onClick={() => (r.type === "dest" ? pick(r.d) : pickSpot(r.h))}
+                          disabled={picking}
+                          className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[15px] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:opacity-60"
+                        >
+                          {r.type === "dest" ? <Globe2 className="size-4 shrink-0 text-muted" aria-hidden /> : <MapPin className="size-4 shrink-0 text-muted" aria-hidden />}
+                          <span className="min-w-0 truncate">{name}</span>
+                          <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{note}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </div>
@@ -151,6 +202,7 @@ export function PlacesBeen({
 
         <Section title="Countries" items={sortedCountries} flash={flash} onRemove={onRemove} />
         <Section title="Cities" items={sortedCities} flash={flash} onRemove={onRemove} showCode />
+        {places.length > 0 && <Section title="Places you added" items={[...places].sort(byName)} flash={flash} onRemove={onRemove} showCode />}
       </div>
     </Modal>
   );

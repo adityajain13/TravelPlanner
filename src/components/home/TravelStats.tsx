@@ -67,7 +67,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
   const stats = loaded?.key === key ? loaded : null;
   const ready = !key || !!stats;
 
-  const { countries, cities } = useMemo(
+  const { countries, cities, places } = useMemo(
     () =>
       placeEntries({
         countries: counted.map((t) => ({ cc: t.countryCode, name: t.destination ?? "", trip: t.title })),
@@ -85,7 +85,8 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
     { label: "Continents", value: continents },
     { label: "Countries", value: countries.length, onClick: () => setDialog(true), open: true },
     { label: "Cities", value: cities.length, pending: !ready, onClick: () => setDialog(true), open: true },
-    { label: "Places", value: stats?.places ?? 0, pending: !ready },
+    // Pins on trip days, plus single places added by hand
+    { label: "Places", value: (stats?.places ?? 0) + places.length, pending: !ready, onClick: () => setDialog(true), open: true },
   ];
 
   return (
@@ -125,6 +126,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
         <PlacesBeen
           countries={countries}
           cities={cities}
+          places={places}
           empty={manual.length === 0}
           onAdd={add}
           onRemove={remove}
