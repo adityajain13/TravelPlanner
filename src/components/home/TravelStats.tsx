@@ -1,3 +1,4 @@
+import { continentOf } from "../../lib/continents";
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { TripIndexRow } from "../../lib/db";
@@ -10,7 +11,7 @@ import { PlacesBeen } from "./PlacesBeen";
 
 const int = (n: number) => Math.round(n).toLocaleString();
 
-/** Countries, cities, places and km across the user's finished or running trips, plus places added by hand. Boarding-pass strip. */
+/** Continents, countries, cities and places across the user's finished or running trips, plus places added by hand. Boarding-pass strip. */
 export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: string }) {
   const counted = useMemo(
     () =>
@@ -22,7 +23,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
   const { places: manual, add, remove } = useVisited();
   const [dialog, setDialog] = useState(false);
 
-  // Places, km and cities open each trip, so they load once the page is idle
+  // Places and cities open each trip, so they load once the page is idle
   const key = counted.map((t) => t.id).join(",");
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -78,11 +79,13 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
 
   if (counted.length === 0 && manual.length === 0) return null;
 
+  // Biggest to smallest, left to right
+  const continents = new Set(countries.map((c) => continentOf(c.cc)).filter(Boolean)).size;
   const cells: { label: string; value: number; pending?: boolean; open?: boolean; onClick?: () => void }[] = [
+    { label: "Continents", value: continents },
     { label: "Countries", value: countries.length, onClick: () => setDialog(true), open: true },
     { label: "Cities", value: cities.length, pending: !ready, onClick: () => setDialog(true), open: true },
     { label: "Places", value: stats?.places ?? 0, pending: !ready },
-    { label: "Km", value: stats?.km ?? 0, pending: !ready },
   ];
 
   return (
