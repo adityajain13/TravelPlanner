@@ -75,6 +75,11 @@ export function playSteps(diff: SnapshotDiff, L: Labels): Step[] {
   const moved = new Map(diff.moved.map((m) => [m.id, m]));
   const retimed = new Map(diff.retimed.map((r) => [r.id, r]));
   const renamed = new Map(diff.renamed.map((r) => [r.id, r]));
+  // Captions name things in one short line (a long note would swamp the play bar)
+  const short = (name: string) => {
+    const first = name.split("\n")[0].trim();
+    return first.length > 48 || first !== name.trim() ? `${first.slice(0, 48).trimEnd()}…` : first;
+  };
   const steps: Step[] = [];
   const sections = [
     ...diff.days.map((d) => ({ section: `day:${d.date}`, before: d.before, after: d.after })),
@@ -88,13 +93,13 @@ export function playSteps(diff: SnapshotDiff, L: Labels): Step[] {
       const r = retimed.get(i.id);
       const rn = renamed.get(i.id);
       let caption: string | undefined;
-      if (added.has(i.id)) caption = `Added ${i.name} to ${where}`;
-      else if (m) caption = `Moved ${i.name} from ${L.section(m.from)} to ${where}`;
-      else if (r) caption = `Retimed ${i.name} to ${r.to.startTime ?? "no set time"}`;
-      else if (rn) caption = `Renamed ${rn.from} to ${rn.to}`;
+      if (added.has(i.id)) caption = `Added ${short(i.name)} to ${where}`;
+      else if (m) caption = `Moved ${short(i.name)} from ${L.section(m.from)} to ${where}`;
+      else if (r) caption = `Retimed ${short(i.name)} to ${r.to.startTime ?? "no set time"}`;
+      else if (rn) caption = `Renamed ${short(rn.from)} to ${short(rn.to)}`;
       if (caption) steps.push({ target: `tl-${i.id}`, caption });
     }
-    for (const i of sec.before) if (removed.has(i.id)) steps.push({ target: `tl-gone-${i.id}`, caption: `Dropped ${i.name} from ${where}` });
+    for (const i of sec.before) if (removed.has(i.id)) steps.push({ target: `tl-gone-${i.id}`, caption: `Dropped ${short(i.name)} from ${where}` });
   }
   return steps;
 }

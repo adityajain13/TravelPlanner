@@ -114,7 +114,7 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
   const lines = storyLines(diff, L);
 
   return createPortal(
-    <div ref={root} className="fixed inset-0 z-[90] overflow-y-auto bg-bg" role="dialog" aria-label="How the trip changed">
+    <div ref={root} className="fixed inset-0 z-[90] overflow-x-hidden overflow-y-auto bg-bg" role="dialog" aria-label="How the trip changed">
       <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur">
         <button onClick={onClose} aria-label="Close time-lapse" className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-surface-2">
           <X className="size-5" />
@@ -149,7 +149,7 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
               <span className="text-accent" aria-hidden>
                 ●
               </span>
-              <span>{line}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">{line}</span>
             </li>
           ))}
         </ul>
@@ -316,11 +316,12 @@ function StopRow({ item, marks, L }: { item: SnapItem; marks: Marks; L: Labels }
       className={`rounded-xl px-2.5 py-2 transition-all duration-500 motion-reduce:transform-none motion-reduce:transition-none ${on ? "scale-[1.02] bg-accent/15 ring-2 ring-accent motion-reduce:scale-100" : ""}`}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="min-w-0 text-[15px] leading-snug">{item.name}</span>
+        {/* Notes can be long and hold links with no spaces: wrap anywhere, keep their line breaks, cap at 4 lines */}
+        <span className={`max-w-full min-w-0 text-[15px] leading-snug [overflow-wrap:anywhere] ${item.kind === "note" ? "line-clamp-4 whitespace-pre-line" : ""}`}>{item.name}</span>
         {badge}
       </div>
       {(time || rn) && (
-        <p className="mt-0.5 text-[12px] tabular-nums">
+        <p className="mt-0.5 text-[12px] tabular-nums [overflow-wrap:anywhere]">
           {time}
           {rn && <span className="text-muted">{time ? " · " : ""}was {rn.from}</span>}
         </p>
@@ -349,7 +350,7 @@ function Bookings({ diff, L }: { diff: SnapshotDiff; L: Labels }) {
             <span className="w-3 shrink-0 font-bold" aria-hidden>
               {mark[r.tone]}
             </span>
-            <span className="min-w-0">{r.text}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{r.text}</span>
           </li>
         ))}
       </ul>
