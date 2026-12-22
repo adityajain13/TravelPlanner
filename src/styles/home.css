@@ -12,9 +12,9 @@
   pointer-events: none;
   background: var(--fg);
   opacity: 0.09;
-  /* Phones: a bit wider than the screen, up where the page is open; wider screens: edge to edge */
-  -webkit-mask: url("./world.svg") 50% 4.5rem / 135vw auto no-repeat;
-  mask: url("./world.svg") 50% 4.5rem / 135vw auto no-repeat;
+  /* Phones: fills the whole screen top to bottom, centred on Europe and Africa; wider screens: the whole map */
+  -webkit-mask: url("./world.svg") 52% 50% / auto 100% no-repeat;
+  mask: url("./world.svg") 52% 50% / auto 100% no-repeat;
 }
 @media (min-width: 768px) {
   .world-bg::before {
