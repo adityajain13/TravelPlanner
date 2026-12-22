@@ -1,10 +1,10 @@
 import { continentOf } from "../../lib/continents";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useImperativeHandle, useMemo, useState, type Ref } from "react";
 import { Plus } from "lucide-react";
 import type { TripIndexRow } from "../../lib/db";
-import { loadTripPlaces, type TripPlace } from "../../lib/tripStats";
+import { loadTripPlaces, sightsOf, type ServerStop, type TripPlace } from "../../lib/tripStats";
 import { cityOf, tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
-import { placeEntries, useVisited } from "../../lib/visited";
+import { cityKey, countryKey, placeEntries, placeKey, useVisited, type VisitedPlace } from "../../lib/visited";
 import { statusOf } from "../../lib/tripStatus";
 import { CountUp } from "../motion";
 import { CityDots } from "./CityDots";
@@ -12,16 +12,57 @@ import { PlacesBeen } from "./PlacesBeen";
 
 const int = (n: number) => Math.round(n).toLocaleString();
 
-/** Continents, countries, cities and places across the user's finished or running trips, plus places added by hand. Boarding-pass strip. */
-export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: string }) {
+interface Found {
+  cities: Record<string, CityHit[]>;
+  /** Sights per trip, from the server's copy of the trips. */
+  places: Record<string, TripPlace[]>;
+}
+
+/** What the server knows of these trips' cities and sights; asks again while it's still looking cities up. Throws when unreachable. */
+async function askServer(ids: string[], onPart: (f: Found, done: boolean) => void, stop: () => boolean = () => false) {
+  for (let round = 0; round < 12 && !stop(); round++) {
+    const res = await fetch(`/travelplanner/api/visited/cities?trips=${encodeURIComponent(ids.join(","))}`, { credentials: "same-origin" });
+    if (!res.ok) throw new Error(`cities ${res.status}`);
+    const j = (await res.json()) as { cities: Record<string, CityHit[]>; stops?: Record<string, ServerStop[]>; complete: boolean };
+    const places = Object.fromEntries(Object.entries(j.stops ?? {}).map(([id, s]) => [id, sightsOf(s)]));
+    onPart({ cities: j.cities, places }, j.complete);
+    if (j.complete) return;
+  }
+}
+
+/** One trip's rows for the list: its country, cities and sights. */
+function rowsOf(t: TripIndexRow, cities: CityHit[], places: TripPlace[]) {
+  const by = { trip: t.title, tripId: t.id };
+  return {
+    countries: [{ cc: t.countryCode, name: t.destination ?? "", ...by }],
+    cities: cities.map((c) => ({ ...c, ...by })),
+    places: places.map((p) => {
+      const city = cityOf(p.lat, p.lng, cities);
+      return { ...p, city: city?.name, cc: city?.cc ?? t.countryCode, ...by };
+    }),
+  };
+}
+
+export interface TravelStatsHandle {
+  /** What a trip has on the list, for the question asked when it's deleted; null when it isn't on it. */
+  added: (id: string) => { cities: number; places: number } | null;
+  /** Reads what the trip has on the list; call the result once the trip is gone to keep it there. */
+  prepareKeep: (id: string) => Promise<() => void>;
+}
+
+/**
+ * Continents, countries, cities and places from the user's own finished trips, plus places added by hand.
+ * A trip counts from the moment it's done (marked, or past its dates if never marked), not while it's planned or on.
+ */
+export function TravelStats({ trips, today, ref }: { trips: TripIndexRow[]; today: string; ref?: Ref<TravelStatsHandle> }) {
   const counted = useMemo(
     () =>
       trips.filter(
-        (t) => !t.owner && !t.shareToken && (statusOf(t.status, t.endDate, today) === "done" || (!!t.startDate && t.startDate <= today)),
+        (t) => !t.owner && !t.shareToken && statusOf(t.status, t.endDate, today) === "done",
       ),
     [trips, today],
   );
-  const { places: manual, add, remove } = useVisited();
+  const { places: manual, add, addAll, remove } = useVisited();
   const [dialog, setDialog] = useState(false);
 
   // Places and cities open each trip, so they load once the page is idle
@@ -30,6 +71,8 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
   // load separately and fill in trip by trip, and never hold the places count up
   const [placesLoaded, setPlacesLoaded] = useState<{ key: string; places: Record<string, TripPlace[]> } | null>(null);
   const [citiesLoaded, setCitiesLoaded] = useState<{ key: string; cities: Record<string, CityHit[]>; done: boolean } | null>(null);
+  // Stands in for trips this device has never opened
+  const [serverPlaces, setServerPlaces] = useState<Record<string, TripPlace[]>>({});
   useEffect(() => {
     if (!key) return;
     const ids = key.split(",");
@@ -49,14 +92,16 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
       // if it can't be reached (offline), this device looks them up instead
       void (async () => {
         try {
-          for (let round = 0; round < 12 && !cancelled; round++) {
-            const res = await fetch(`/travelplanner/api/visited/cities?trips=${encodeURIComponent(ids.join(","))}`, { credentials: "same-origin" });
-            if (!res.ok) throw new Error(`cities ${res.status}`);
-            const j = (await res.json()) as { cities: Record<string, CityHit[]>; complete: boolean };
-            for (const [id, list] of Object.entries(j.cities)) if (list.length || !found[id]?.length) found[id] = list;
-            if (!cancelled) setCitiesLoaded({ key, cities: { ...found }, done: j.complete });
-            if (j.complete) return;
-          }
+          await askServer(
+            ids,
+            (f, done) => {
+              if (cancelled) return;
+              for (const [id, list] of Object.entries(f.cities)) if (list.length || !found[id]?.length) found[id] = list;
+              setCitiesLoaded({ key, cities: { ...found }, done });
+              setServerPlaces(f.places);
+            },
+            () => cancelled,
+          );
         } catch {
           await Promise.all(
             ids.map((id) =>
@@ -86,23 +131,51 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
   const tripPlaces = placesLoaded?.key === key ? placesLoaded.places : null;
   const tripCityLists = citiesLoaded?.key === key ? citiesLoaded.cities : null;
 
-  const { countries, cities, places } = useMemo(
-    () =>
-      placeEntries({
-        countries: counted.map((t) => ({ cc: t.countryCode, name: t.destination ?? "", trip: t.title })),
-        cities: tripCityLists ? counted.flatMap((t) => (tripCityLists[t.id] ?? []).map((c) => ({ ...c, trip: t.title }))) : [],
-        places: tripPlaces
-          ? counted.flatMap((t) =>
-              (tripPlaces[t.id] ?? []).map((p) => {
-                const city = cityOf(p.lat, p.lng, tripCityLists?.[t.id] ?? []);
-                return { ...p, city: city?.name, cc: city?.cc ?? t.countryCode, trip: t.title };
-              }),
-            )
-          : [],
-        manual,
-      }),
-    [counted, tripCityLists, tripPlaces, manual],
-  );
+  const placesFor = (id: string) => (tripPlaces?.[id]?.length ? tripPlaces[id] : (serverPlaces[id] ?? []));
+
+  const { countries, cities, places } = useMemo(() => {
+    const rows = counted.map((t) => rowsOf(t, tripCityLists?.[t.id] ?? [], placesFor(t.id)));
+    return placeEntries({ countries: rows.flatMap((r) => r.countries), cities: rows.flatMap((r) => r.cities), places: rows.flatMap((r) => r.places), manual });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [counted, tripCityLists, tripPlaces, serverPlaces, manual]);
+
+  // Rows removed before removals knew their trips: they count for the trips listed now, not for later ones
+  useEffect(() => {
+    if (!key || !manual.some((p) => p.kind === "hidden" && !p.from)) return;
+    addAll(manual.filter((p) => p.kind === "hidden" && !p.from).map((p) => ({ ...p, from: key.split(","), hand: true })));
+  }, [key, manual, addAll]);
+
+  useImperativeHandle(ref, () => ({
+    added: (id) => {
+      const mine = (e: { trips: string[] }) => e.trips.includes(id);
+      if (!counted.some((t) => t.id === id)) return null;
+      return { cities: cities.filter(mine).length, places: places.filter(mine).length };
+    },
+    prepareKeep: async (id) => {
+      const t = counted.find((x) => x.id === id);
+      if (!t) return () => undefined;
+      let cityList = citiesLoaded?.done && tripCityLists ? tripCityLists[id] : undefined;
+      let placeList = tripPlaces?.[id]?.length ? tripPlaces[id] : await loadTripPlaces(id).catch(() => [] as TripPlace[]);
+      if (!cityList || !placeList.length) {
+        await askServer([id], (f) => {
+          cityList = f.cities[id] ?? cityList;
+          if (!placeList.length) placeList = f.places[id] ?? [];
+        }).catch(async () => {
+          cityList ??= await tripCities(id).catch(() => []);
+        });
+      }
+      const rows = placeEntries({ ...rowsOf(t, cityList ?? [], placeList), manual: manual.filter((p) => p.kind === "hidden") });
+      // Leave out what's there by hand already
+      const have = new Set(manual.map((p) => (p.kind === "country" ? countryKey(p.cc, p.name) : p.kind === "city" ? cityKey(p.name, p.cc) : p.kind === "place" ? placeKey(p.name, p.lat, p.lng) : "")));
+      const now = Date.now();
+      const kept: VisitedPlace[] = [...rows.countries, ...rows.cities, ...rows.places]
+        .filter((e) => !have.has(e.key))
+        .map((e) => ({ id: crypto.randomUUID(), name: e.name, kind: e.kind, cc: e.cc, lat: e.lat, lng: e.lng, city: e.city, addedAt: now }));
+      return () => {
+        if (kept.length) addAll(kept);
+      };
+    },
+  }));
 
   if (counted.length === 0 && manual.length === 0) return null;
 

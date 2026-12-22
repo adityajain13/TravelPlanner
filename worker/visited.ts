@@ -9,7 +9,7 @@ import { API, error, isValidTripId, json, type Env } from "./util";
  * One small JSON file per account in R2.
  */
 
-const MAX_BYTES = 200_000;
+const MAX_BYTES = 1_000_000;
 
 async function keyFor(email: string) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(email.toLowerCase()));
@@ -79,10 +79,17 @@ async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
   let budget = LOOKUPS;
   let complete = true;
   const out: Record<string, Found[]> = {};
+  const stops: Record<string, unknown[]> = {};
   for (const id of ids) {
     if (!(await access(env, s, id))) continue;
     const snap = await env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(id)).read();
     const pts = snap.sections.filter((x) => x.key.startsWith("day:")).flatMap((x) => x.items).filter((it) => it.lat != null && it.lng != null).map((it) => [it.lng!, it.lat!]);
+    // The stops themselves too, for a device that never opened this trip
+    stops[id] = snap.sections
+      .filter((x) => x.key.startsWith("day:"))
+      .flatMap((x) => x.items as unknown as Record<string, unknown>[])
+      .filter((it) => it.kind === "place" && !it.waypoint && !it.restAt && it.lat != null && it.lng != null)
+      .map((it) => ({ name: it.name, lat: it.lat, lng: it.lng, type: it.category, group: it.groupOverride, priced: !!(it.google as { priceLevel?: string } | undefined)?.priceLevel }));
     const key = `cities-v2/${id}.json`;
     const obj = await env.ARCHIVE.get(key);
     const spots: Spots = obj ? ((await obj.json()) as Spots) : {};
@@ -113,7 +120,7 @@ async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
     if (changed) await env.ARCHIVE.put(key, JSON.stringify(spots), { httpMetadata: { contentType: "application/json" } });
     out[id] = found;
   }
-  return json({ cities: out, complete });
+  return json({ cities: out, stops, complete });
 }
 
 export async function handleVisited(req: Request, env: Env, url: URL): Promise<Response | null> {

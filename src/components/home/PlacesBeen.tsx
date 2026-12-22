@@ -259,7 +259,7 @@ export function PlacesBeen({
     holdHeight();
     if (e.manual) onRemove(e.manual.id);
     // What a trip put here stays in the trip: just remember not to list it. (A country also comes from its cities.)
-    const hide: VisitedPlace | null = e.trip || e.kind === "country" ? { id: newId(), name: e.name, kind: "hidden", key: e.key, addedAt: Date.now() } : null;
+    const hide: VisitedPlace | null = e.trips.length || e.kind === "country" ? { id: newId(), name: e.name, kind: "hidden", key: e.key, from: e.trips, hand: e.kind === "country", addedAt: Date.now() } : null;
     if (hide) onAdd(hide);
     setUndo({
       name: e.name,

@@ -16,6 +16,10 @@ export interface VisitedPlace {
   addedAt: number;
   /** hidden: key of the row that was removed. */
   key?: string;
+  /** hidden: the trips it came from then. The same place from a later trip is listed again. */
+  from?: string[];
+  /** hidden country: cities added by hand don't bring it back either. */
+  hand?: boolean;
 }
 
 /** One row of the "Places you've been" lists: from a trip, from a manual place, or both. */
@@ -26,6 +30,8 @@ export interface PlaceEntry {
   cc?: string;
   /** Title of the first trip it came from (shown as a hover note). */
   trip?: string;
+  /** Ids of the trips it comes from. */
+  trips: string[];
   /** The manual place behind it, when there is one (only those can be removed). */
   manual?: VisitedPlace;
   /** Places: the city it's in, when known (cityKey is that city's key). */
@@ -62,65 +68,78 @@ export const placeKey = (name: string, lat?: number, lng?: number) =>
  * trip-derived row with the same key, so it can be removed; trip rows always stay.
  */
 export function placeEntries(input: {
-  countries: { cc?: string; name: string; trip?: string }[];
-  cities: { name: string; cc?: string; trip?: string; lat?: number; lng?: number }[];
+  countries: { cc?: string; name: string; trip?: string; tripId?: string }[];
+  cities: { name: string; cc?: string; trip?: string; tripId?: string; lat?: number; lng?: number }[];
   /** Pinned stops on trips. */
-  places?: { name: string; cc?: string; city?: string; trip?: string; lat: number; lng: number }[];
+  places?: { name: string; cc?: string; city?: string; trip?: string; tripId?: string; lat: number; lng: number }[];
   manual: VisitedPlace[];
 }): { countries: PlaceEntry[]; cities: PlaceEntry[]; places: PlaceEntry[] } {
   const countries = new Map<string, PlaceEntry>();
   const cities = new Map<string, PlaceEntry>();
   const places = new Map<string, PlaceEntry>();
-  // Rows taken off the list. A removed country takes along the cities and places trips put in it;
-  // what was added by hand always shows
-  const hidden = new Set(input.manual.filter((p) => p.kind === "hidden").map((p) => p.key ?? placeKey(p.name, p.lat, p.lng)));
-  const gone = (cc?: string) => !!cc && hidden.has(cc.toLowerCase());
-  const country = (code: string | undefined, name: string, trip?: string, byHand = false) => {
+  // Rows taken off the list, for the trips they came from. A removed country takes along the cities and places
+  // those trips put in it; what was added by hand always shows
+  const removed = input.manual.filter((p) => p.kind === "hidden");
+  const hidden = (key: string, tripId?: string) =>
+    removed.some((h) => (h.key ?? placeKey(h.name, h.lat, h.lng)) === key && (!h.from || (tripId ? h.from.includes(tripId) : !!h.hand)));
+  const gone = (cc?: string, tripId?: string) => !!cc && hidden(cc.toLowerCase(), tripId);
+  const from = (e: PlaceEntry, tripId?: string) => tripId && !e.trips.includes(tripId) && e.trips.push(tripId);
+
+  const country = (code: string | undefined, name: string, o: { trip?: string; tripId?: string; byHand?: boolean } = {}) => {
     // Older trips have only a typed destination: find its country, or it would be listed twice
     const cc = code ?? countryCodeOf(name);
     if (!cc && !name.trim()) return undefined;
     const key = countryKey(cc, name);
-    if (hidden.has(key) && !byHand) return undefined;
+    if (!o.byHand && hidden(key, o.tripId)) return undefined;
     let e = countries.get(key);
-    if (!e) countries.set(key, (e = { key, kind: "country", name: cc ? countryName(cc) : name.trim(), cc: cc?.toLowerCase(), trip }));
-    else if (!e.trip && trip) e.trip = trip;
+    if (!e) countries.set(key, (e = { key, kind: "country", name: cc ? countryName(cc) : name.trim(), cc: cc?.toLowerCase(), trips: [] }));
+    e.trip ??= o.trip;
+    from(e, o.tripId);
     return e;
   };
-  for (const c of input.countries) country(c.cc, c.name, c.trip);
+  for (const c of input.countries) country(c.cc, c.name, c);
   for (const c of input.cities) {
-    if (!c.name.trim() || gone(c.cc) || hidden.has(cityKey(c.name, c.cc))) continue;
-    if (c.cc) country(c.cc, "");
     const key = cityKey(c.name, c.cc);
-    if (!cities.has(key)) cities.set(key, { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip, lat: c.lat, lng: c.lng });
+    if (!c.name.trim() || gone(c.cc, c.tripId) || hidden(key, c.tripId)) continue;
+    if (c.cc) country(c.cc, "", { tripId: c.tripId });
+    let e = cities.get(key);
+    if (!e) cities.set(key, (e = { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip, trips: [], lat: c.lat, lng: c.lng }));
+    from(e, c.tripId);
   }
   for (const p of input.places ?? []) {
-    if (!p.name.trim() || gone(p.cc)) continue;
     const key = placeKey(p.name, p.lat, p.lng);
-    if (!places.has(key) && !hidden.has(key))
-      places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.trip, lat: p.lat, lng: p.lng, city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined });
+    if (!p.name.trim() || gone(p.cc, p.tripId) || hidden(key, p.tripId)) continue;
+    let e = places.get(key);
+    if (!e)
+      places.set(
+        key,
+        (e = { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.trip, trips: [], lat: p.lat, lng: p.lng, city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined }),
+      );
+    from(e, p.tripId);
   }
   for (const p of input.manual) {
     if (p.kind === "hidden") continue;
+    // The country it's in, unless that was removed
+    if (p.kind !== "country" && p.cc) country(p.cc, "");
     if (p.kind === "place") {
-      if (p.cc) country(p.cc, "");
       const key = placeKey(p.name, p.lat, p.lng);
       const e = places.get(key);
       if (e) e.manual = p;
-      else places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined, manual: p });
+      else
+        places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trips: [], lat: p.lat, lng: p.lng, city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined, manual: p });
     } else if (p.kind === "country") {
-      const e = country(p.cc, p.name, undefined, true);
+      const e = country(p.cc, p.name, { byHand: true });
       if (e) e.manual = p;
     } else {
-      if (p.cc) country(p.cc, "");
       const key = cityKey(p.name, p.cc);
       let e = cities.get(key);
-      if (!e) cities.set(key, (e = { key, kind: "city", name: p.name.trim(), cc: p.cc?.toLowerCase() }));
+      if (!e) cities.set(key, (e = { key, kind: "city", name: p.name.trim(), cc: p.cc?.toLowerCase(), trips: [] }));
       e.manual = p;
       if (e.lat == null || e.lng == null) {
         // A city that came along with a place has no spot of its own: use the place's
-        const from = p.lat != null && p.lng != null ? p : input.manual.find((x) => x.kind === "place" && x.lat != null && x.city && cityKey(x.city, x.cc) === key);
-        e.lat = from?.lat;
-        e.lng = from?.lng;
+        const spot = p.lat != null && p.lng != null ? p : input.manual.find((x) => x.kind === "place" && x.lat != null && x.city && cityKey(x.city, x.cc) === key);
+        e.lat = spot?.lat;
+        e.lng = spot?.lng;
       }
     }
   }
@@ -225,5 +244,8 @@ export function useVisited() {
   const remove = useCallback((id: string) => edit(ref.current.places.filter((x) => x.id !== id)), [edit]);
   const setYear = useCallback((id: string, year?: number) => edit(ref.current.places.map((x) => (x.id === id ? { ...x, year } : x))), [edit]);
 
-  return { places: store.places, add, remove, setYear };
+  /** Several at once (one save); entries with the same id are replaced. */
+  const addAll = useCallback((ps: VisitedPlace[]) => edit([...ref.current.places.filter((x) => !ps.some((p) => p.id === x.id)), ...ps]), [edit]);
+
+  return { places: store.places, add, addAll, remove, setYear };
 }

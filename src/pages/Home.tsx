@@ -1,6 +1,6 @@
 import { useTitle } from "../lib/useTitle";
 import { Logo } from "../components/Logo";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useLiveQuery } from "dexie-react-hooks";
 import { CalendarDays, ChevronDown, ChevronRight, DoorOpen, FileUp, LogOut, MapPin, Plus, Trash2, Users, X } from "lucide-react";
@@ -23,7 +23,7 @@ import { Greeting, greetingPlace } from "../components/home/Greeting";
 import { farewell } from "../lib/greeting";
 import { PhaseBadge, tripPhase } from "../components/home/Countdown";
 import { PassportStamp } from "../components/home/Stamp";
-import { TravelStats } from "../components/home/TravelStats";
+import { TravelStats, type TravelStatsHandle } from "../components/home/TravelStats";
 import "../styles/home.css";
 
 export function Home() {
@@ -70,6 +70,7 @@ export function Home() {
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
   const navigate = useNavigate();
+  const stats = useRef<TravelStatsHandle>(null);
   const trips = useLiveQuery(() => db.trips.orderBy("startDate").toArray(), []);
   const today = todayISO();
   const groups: Record<TripStatus, TripIndexRow[]> = { planning: [], booked: [], done: [] };
@@ -139,7 +140,7 @@ export function Home() {
         </div>
       </div>
 
-      <TravelStats trips={trips ?? []} today={today} />
+      <TravelStats ref={stats} trips={trips ?? []} today={today} />
 
       {trips && trips.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line p-10 text-center text-muted">
@@ -150,7 +151,7 @@ export function Home() {
 
       <TripGroup title="Booked" trips={booked} />
       <TripGroup title="Planning" trips={planning} />
-      <TripGroup title="Done" trips={done} collapsible />
+      <TripGroup title="Done" trips={done} collapsible stats={stats} />
 
       {importing && <WanderlogImport onClose={() => setImporting(false)} />}
       {creating && <NewTripModalB onClose={() => setCreating(false)} onCreated={(id) => navigate(`/trip/${id}`)} />}
@@ -174,9 +175,12 @@ function writeDoneOpen(open: boolean) {
   }
 }
 
-function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIndexRow[]; collapsible?: boolean }) {
+function TripGroup({ title, trips, collapsible, stats }: { title: string; trips: TripIndexRow[]; collapsible?: boolean; stats?: RefObject<TravelStatsHandle | null> }) {
   const { email } = useSession();
   const [pending, setPending] = useState<TripIndexRow | null>(null);
+  // Finished trips fill the "Places you've been" list: deleting one asks what happens to those
+  const added = pending ? (stats?.current?.added(pending.id) ?? null) : null;
+  const remove = (t: TripIndexRow) => deleteTrip(t.id, { server: !t.shareToken && !t.owner, leave: t.owner && email ? email : undefined });
   const [open, setOpen] = useState(() => !collapsible || readDoneOpen());
   // Trips indexed before the list showed covers, countries etc.: read those fields from each trip once, after the list has drawn
   const missing = trips.filter((t) => t.ix !== INDEX_VERSION).map((t) => t.id).join(",");
@@ -293,7 +297,18 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
           icon={pending.owner ? <DoorOpen /> : pending.shareToken ? <X /> : <Trash2 />}
           title={pending.owner ? `Leave ${pending.title}?` : pending.shareToken ? `Remove ${pending.title}?` : `Delete ${pending.title}?`}
           confirmLabel={pending.owner ? "Leave" : pending.shareToken ? "Remove" : "Delete"}
-          onConfirm={() => deleteTrip(pending.id, { server: !pending.shareToken && !pending.owner, leave: pending.owner && email ? email : undefined })}
+          {...(added
+            ? {
+                // Read what it put on the list while the trip is still there, and save it only once it's really deleted
+                confirmLabel: "Delete trip, keep places",
+                onConfirm: async () => {
+                  const keep = await stats?.current?.prepareKeep(pending.id);
+                  await remove(pending);
+                  keep?.();
+                },
+                also: { label: "Delete trip and its places", onConfirm: () => remove(pending) },
+              }
+            : { onConfirm: () => remove(pending) })}
           onClose={() => setPending(null)}
         >
           {pending.owner
@@ -301,6 +316,12 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
             : pending.shareToken
               ? "It's removed from this device only. The trip and its share link keep working."
               : "The itinerary, bookings and budget are deleted for everyone it's shared with. This can't be undone."}
+          {added && (
+            <p className="mt-3 text-fg">
+              It put {[added.cities && `${added.cities} ${added.cities === 1 ? "city" : "cities"}`, added.places && `${added.places} ${added.places === 1 ? "place" : "places"}`].filter(Boolean).join(" and ") || "a country"} on your
+              Places you've been list. Keep them there?
+            </p>
+          )}
         </ConfirmDialog>
       )}
     </section>

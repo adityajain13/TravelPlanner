@@ -8,6 +8,14 @@ export interface TripPlace {
   lng: number;
 }
 
+/** A stop as the server sends it (GET /api/visited/cities → stops). */
+export interface ServerStop extends TripPlace {
+  type?: string;
+  group?: string;
+  priced?: boolean;
+}
+export const sightsOf = (stops: ServerStop[]): TripPlace[] => stops.filter((s) => s.name && isSight(s)).map(({ name, lat, lng }) => ({ name, lat, lng }));
+
 /**
  * The places a trip went to: pinned stops on its days (idea lists left out) that are worth listing, so no shops,
  * restaurants, hotels or stations (see sights.ts). From this device's copy; none if it was never opened here.
