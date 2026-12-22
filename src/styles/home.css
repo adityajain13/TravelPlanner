@@ -1,6 +1,7 @@
-/* Trips page, sign-in and not-found pages: a faint world map behind the content
-   (Natural Earth land outlines, public domain, without Antarctica. world*.svg: Natural Earth projection, shown whole;
-   world-loop*.svg: Miller projection, exactly 360 degrees wide and cut at the Bering Strait, so copies join up) */
+/* Trips page, sign-in and not-found pages: faint world coastlines behind the content (Natural Earth 1:50m,
+   public domain, simplified, without Antarctica; centred on 11E, so the cut is in the Bering Strait).
+   world-loop*.svg: Miller, exactly 360 degrees wide so copies join up (phones, drifting).
+   world-fill*.svg: Mercator, whose shape is closest to a screen's, so filling the window crops the least. */
 .world-bg {
   position: relative;
   isolation: isolate;
@@ -13,13 +14,13 @@
   left: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.09;
+  opacity: 0.16;
   /* Phones: full screen height, drifting slowly around the world. Three copies side by side slide by exactly
      one copy, so the loop has no jump; only transform moves, so it costs no repainting. Starts on Europe/Africa. */
   --screen-h: 100vh;
   --map-h: calc(var(--screen-h) * 0.94);
   height: var(--map-h);
-  width: calc(var(--map-h) * 6.08365);
+  width: calc(var(--map-h) * 6.09137);
   background: url("./world-loop.svg") 0 0 / calc(100% / 3) 100% repeat-x;
   animation: world-drift 240s linear -95s infinite;
 }
@@ -30,7 +31,7 @@
 }
 .dark .world-bg::before {
   background-image: url("./world-loop-dark.svg");
-  opacity: 0.16;
+  opacity: 0.25;
 }
 @keyframes world-drift {
   to {
@@ -43,20 +44,20 @@
     transform: translateX(-13.2%);
   }
 }
-/* Wider screens: the whole map, still */
+/* Wider screens: fills the window at any size, still */
 @media (min-width: 768px) {
   .world-bg::before {
     inset: 0;
     width: auto;
     height: auto;
-    background-image: url("./world.svg");
-    background-position: 50% 50%;
-    background-size: min(96vw, 190vh) auto;
+    background-image: url("./world-fill.svg");
+    background-position: 50% 70%;
+    background-size: cover;
     background-repeat: no-repeat;
     animation: none;
   }
   .dark .world-bg::before {
-    background-image: url("./world-dark.svg");
+    background-image: url("./world-fill-dark.svg");
   }
 }
 

@@ -109,7 +109,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
 
   return (
     <>
-      <section aria-label="Travel stats" className="mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface/80">
+      <section aria-label="Travel stats" className="mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface">
         {cells.map((c) => {
           const inner = (
             <>
