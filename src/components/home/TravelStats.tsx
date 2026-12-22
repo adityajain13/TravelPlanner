@@ -112,7 +112,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
     { label: "Continents", value: continents },
     { label: "Countries", value: countries.length, onClick: () => setDialog(true), open: true },
     { label: "Cities", value: cities.length, pending: !!key && !tripCityLists && cities.length === 0, onClick: () => setDialog(true), open: true },
-    // Pins on trip days, plus single places added by hand; the same spot on several days counts once
+    // Sights and the like on trip days (no shops, meals or hotels), plus single places added by hand; the same spot on several days counts once
     { label: "Places", value: places.length, pending: !!key && !tripPlaces, onClick: () => setDialog(true), open: true },
   ];
 
@@ -155,7 +155,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
           countries={countries}
           cities={cities}
           places={places}
-          empty={manual.length === 0}
+          empty={!manual.some((p) => p.kind !== "hidden")}
           onAdd={add}
           onRemove={remove}
           onClose={() => setDialog(false)}

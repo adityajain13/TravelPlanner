@@ -17,6 +17,8 @@ export interface GeoHit {
   countryCode?: string; // lowercase ISO-3166 alpha-2
   /** What size of thing it is: "house", "street", "city", "county", "state", "country"… */
   kind?: string;
+  /** On the map as a shop of some kind. */
+  shop?: boolean;
   /** The city it's in, when the search says. */
   city?: string;
 }
@@ -90,6 +92,7 @@ function fromPhoton(f: PhotonFeature, q = ""): GeoHit {
     countryCode: p.countrycode ? String(p.countrycode).toLowerCase() : undefined,
     kind: p.type ? String(p.type) : undefined,
     city: p.city ? String(p.city) : undefined,
+    shop: p.osm_key === "shop" || undefined,
   };
 }
 

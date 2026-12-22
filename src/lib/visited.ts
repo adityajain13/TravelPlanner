@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export interface VisitedPlace {
   id: string;
   name: string;
-  kind: "city" | "country" | "place";
+  /** hidden: a stop from a trip you don't want listed (same name and spot). */
+  kind: "city" | "country" | "place" | "hidden";
   /** Places: the city it's in, when known. */
   city?: string;
   cc?: string;
@@ -85,13 +86,15 @@ export function placeEntries(input: {
     const key = cityKey(c.name, c.cc);
     if (!cities.has(key)) cities.set(key, { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip, lat: c.lat, lng: c.lng });
   }
+  const hidden = new Set(input.manual.filter((p) => p.kind === "hidden").map((p) => placeKey(p.name, p.lat, p.lng)));
   for (const p of input.places ?? []) {
     if (!p.name.trim()) continue;
     const key = placeKey(p.name, p.lat, p.lng);
-    if (!places.has(key))
-      places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.trip, city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined });
+    if (!places.has(key) && !hidden.has(key))
+      places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.trip, lat: p.lat, lng: p.lng, city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined });
   }
   for (const p of input.manual) {
+    if (p.kind === "hidden") continue;
     if (p.kind === "place") {
       if (p.cc) country(p.cc, "");
       const key = placeKey(p.name, p.lat, p.lng);

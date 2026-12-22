@@ -4,6 +4,7 @@ import { Modal } from "../Modal";
 import { hasCoords, resolveDestination, localDestinations, searchDestinations, type Destination } from "../../lib/destinations";
 import { cityKey, countryKey, countryName, placeKey, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
 import { distanceKm, searchPlaces, type GeoHit } from "../../lib/geocode";
+import { isSight } from "../../lib/sights";
 import { nameMatch } from "../../lib/rankPlaces";
 import { useListKeys } from "../../lib/useListKeys";
 import { reverse } from "../../lib/tripCities";
@@ -93,7 +94,7 @@ export function PlacesBeen({
       ])
         .then(([allDests, found]) => {
           const dests = allDests.filter((d) => !REGION_KINDS.has(d.kind));
-          let spots = found.filter((h) => !REGION_KINDS.has(h.kind ?? "") && h.kind !== "country");
+          let spots = found.filter((h) => !REGION_KINDS.has(h.kind ?? "") && h.kind !== "country" && !h.shop && isSight({ name: h.name, type: h.category }));
           if (ac.signal.aborted) return;
           // Anything the city search finds that isn't a country or city-like area counts as a single place
           // and a city the search lists several times (once per map outline) shows once
@@ -239,7 +240,9 @@ export function PlacesBeen({
   const remove = (e: PlaceEntry) => {
     if (inCountry?.key === e.key) setInCountry(null);
     if (inCity?.key === e.key) setInCity(null);
-    onRemove(e.manual!.id);
+    if (e.manual) onRemove(e.manual.id);
+    // A stop from a trip stays in the trip: just remember not to list it
+    else onAdd({ id: newId(), name: e.name, kind: "hidden", lat: e.lat, lng: e.lng, addedAt: Date.now() });
   };
   const section = (id: string) => ({ flash, onRemove: remove, open: !closed.includes(id), onFold: () => fold(id) });
 
@@ -349,6 +352,7 @@ function Section({
   onClear?: () => void;
 }) {
   const sorted = useMemo(() => [...items].sort(byName), [items]);
+  const removable = (e: PlaceEntry) => !!e.manual || e.kind === "place";
   return (
     <section>
       <div className="mb-2.5 flex items-center gap-3">
@@ -382,7 +386,7 @@ function Section({
                 {extra && <span className={`max-w-28 shrink-0 truncate text-[11px] font-semibold ${on ? "opacity-70" : "text-muted"}`}>{extra}</span>}
               </>
             );
-            const inner = `flex min-w-0 items-center gap-1.5 py-1 pl-3 ${e.manual ? "pr-1" : "pr-3"}`;
+            const inner = `flex min-w-0 items-center gap-1.5 py-1 pl-3 ${removable(e) ? "pr-1" : "pr-3"}`;
             return (
               <li
                 key={e.key}
@@ -399,7 +403,7 @@ function Section({
                 ) : (
                   <span className={inner}>{label}</span>
                 )}
-                {e.manual && (
+                {removable(e) && (
                   <button
                     type="button"
                     onClick={() => onRemove(e)}
