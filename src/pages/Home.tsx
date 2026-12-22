@@ -86,7 +86,7 @@ export function Home() {
   const done = liveFirst(groups.done.sort(byStart(true)));
 
   return (
-    <div className="topo-bg mx-auto min-h-full max-w-3xl px-5 pt-[max(env(safe-area-inset-top),1.5rem)] pb-16">
+    <div className="world-bg mx-auto min-h-full max-w-3xl px-5 pt-[max(env(safe-area-inset-top),1.5rem)] pb-16">
       <header className="mb-10 flex items-center justify-between">
         <Logo size={30} />
         <div className="flex items-center gap-1">

@@ -161,7 +161,7 @@ function LoginCard({
   codeRef: RefObject<HTMLInputElement | null>;
 }) {
   return (
-    <div className="topo-bg grid min-h-full place-items-center px-5 py-12">
+    <div className="world-bg grid min-h-full place-items-center px-5 py-12">
       <div className="w-full max-w-sm space-y-6">
         <LoginHeader step={step} email={email} />
         {bye && <Goodbye bye={bye} />}
