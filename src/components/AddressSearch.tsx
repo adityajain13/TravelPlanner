@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Loader2, MapPin, MapPinOff } from "lucide-react";
 import { searchPlaces, type PlaceResult } from "../lib/photon";
 import { autocomplete, type GoogleSuggestion } from "../lib/google";
 import { placeFromSuggestion } from "../lib/gmaps";
+import { useListKeys } from "../lib/useListKeys";
 
 /**
  * Address box that is also a place search: type an address or the place's name and pick a
@@ -45,6 +46,9 @@ export function AddressSearch({
     } else onPick({ address: p.address || p.name, lat: p.lat, lng: p.lng, name: p.name });
   };
 
+  const rows = useMemo(() => [...osm, ...google], [osm, google]);
+  const keys = useListKeys<PlaceResult | GoogleSuggestion>(useId(), rows, (p) => void choose(p), open && !loading);
+
   return (
     <div ref={wrap} className="relative" {...(open ? { "data-popover": "" } : {})}>
       <div className="relative">
@@ -52,6 +56,8 @@ export function AddressSearch({
           value={value ?? ""}
           onChange={(e) => (onType(e.target.value), setTyped(true), setOpen(true))}
           onFocus={() => typed && setOpen(true)}
+          autoComplete="off"
+          {...keys.field}
           placeholder="Search an address or place to pin it"
           className={`${className} pr-24`}
         />
@@ -60,7 +66,7 @@ export function AddressSearch({
           {pinned ? "Pinned" : "No pin"}
         </span>
       </div>
-      {open && (osm.length > 0 || google.length > 0) && <ResultsList osm={osm} google={google} onChoose={choose} />}
+      {open && (osm.length > 0 || google.length > 0) && <ResultsList osm={osm} google={google} onChoose={choose} keys={keys} />}
     </div>
   );
 }
@@ -94,17 +100,19 @@ function ResultsList({
   osm,
   google,
   onChoose,
+  keys,
 }: {
   osm: PlaceResult[];
   google: GoogleSuggestion[];
   onChoose: (p: PlaceResult | GoogleSuggestion) => void;
+  keys: ReturnType<typeof useListKeys<PlaceResult | GoogleSuggestion>>;
 }) {
-  const row = "flex w-full items-start gap-3 px-3 py-2 text-left hover:bg-surface-2";
+  const row = (i: number) => `flex w-full items-start gap-3 px-3 py-2 text-left ${i === keys.active ? "bg-accent/15" : ""}`;
   return (
-    <ul className="absolute inset-x-0 top-full z-40 mt-1 max-h-72 overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-2xl">
-      {osm.map((p) => (
+    <ul {...keys.list} className="absolute inset-x-0 top-full z-40 mt-1 max-h-72 overflow-y-auto rounded-xl border border-line bg-surface py-1 shadow-2xl">
+      {osm.map((p, i) => (
         <li key={p.osmId}>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onChoose(p)} className={row}>
+          <button type="button" {...keys.row(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => onChoose(p)} className={row(i)}>
             <MapPin className="mt-0.5 size-4 shrink-0 text-accent" />
             <span className="min-w-0">
               <span className="block truncate text-[14px]">{p.name}</span>
@@ -113,9 +121,9 @@ function ResultsList({
           </button>
         </li>
       ))}
-      {google.map((g) => (
+      {google.map((g, i) => (
         <li key={g.placeId}>
-          <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => onChoose(g)} className={row}>
+          <button type="button" {...keys.row(osm.length + i)} onMouseDown={(e) => e.preventDefault()} onClick={() => onChoose(g)} className={row(osm.length + i)}>
             <MapPin className="mt-0.5 size-4 shrink-0 text-muted" />
             <span className="min-w-0">
               <span className="block truncate text-[14px]">{g.main}</span>

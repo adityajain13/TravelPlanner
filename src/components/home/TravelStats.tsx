@@ -7,6 +7,7 @@ import { tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities"
 import { placeEntries, useVisited } from "../../lib/visited";
 import { statusOf } from "../../lib/tripStatus";
 import { CountUp } from "../motion";
+import { CityDots } from "./CityDots";
 import { PlacesBeen } from "./PlacesBeen";
 
 const int = (n: number) => Math.round(n).toLocaleString();
@@ -109,6 +110,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
 
   return (
     <>
+      <CityDots cities={cities} />
       <section aria-label="Travel stats" className="mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface">
         {cells.map((c) => {
           const inner = (

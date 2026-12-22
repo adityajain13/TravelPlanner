@@ -7,6 +7,12 @@
 }
 .world-bg::before {
   content: "";
+  background: url("./world-loop.svg") 0 0 / 25% 100% repeat-x;
+  opacity: 0.16;
+}
+/* The map, and the dots on the cities you've been to (CityDots.tsx): one box, one drift */
+.world-bg::before,
+.world-dots {
   --screen-h: 100vh;
   /* Nearly the screen's height; in short, wide windows big enough that one world still spans the window */
   --map-h: max(var(--screen-h) * 0.94, 49.1vw);
@@ -21,12 +27,11 @@
   width: calc(var(--map-w) * 4);
   height: var(--map-h);
   pointer-events: none;
-  background: url("./world-loop.svg") 0 0 / 25% 100% repeat-x;
-  opacity: 0.16;
   animation: world-drift 240s linear infinite;
 }
 @supports (height: 100lvh) {
-  .world-bg::before {
+  .world-bg::before,
+  .world-dots {
     --screen-h: 100lvh;
   }
 }
@@ -40,8 +45,21 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .world-bg::before {
+  .world-bg::before,
+  .world-dots {
     animation: none;
+  }
+}
+.world-dots svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--accent);
+  animation: world-dots-in 1.2s ease-out;
+}
+@keyframes world-dots-in {
+  from {
+    opacity: 0;
   }
 }
 

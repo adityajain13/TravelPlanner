@@ -135,9 +135,11 @@ function matchScore(q: string, key: string): number {
 export function localDestinations(q: string, limit = 4): Destination[] {
   const nq = norm(q);
   if (nq.length < 2) return [];
-  return entries()
-    .map((e) => ({ e, s: Math.max(...e.keys.map((k) => matchScore(nq, k))) }))
-    .filter((x) => x.s > 0)
+  const scored = entries().map((e) => ({ e, s: Math.max(...e.keys.map((k) => matchScore(nq, k))) }));
+  // Typo guesses only when nothing really matches ("paris" is one letter off "Pakistan" as you type it)
+  const floor = scored.some((x) => x.s >= 2.5) ? 2.5 : Number.MIN_VALUE;
+  return scored
+    .filter((x) => x.s >= floor)
     .map((x) => ({ ...x, s: x.s + (x.e.d.kind === "country" ? 0.05 : 0) })) // countries win ties
     .sort((a, b) => b.s - a.s)
     .slice(0, limit)

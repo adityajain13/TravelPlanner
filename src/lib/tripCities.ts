@@ -8,13 +8,16 @@ export interface CityHit {
   name: string;
   /** Lowercase ISO country code. */
   cc?: string;
+  /** Middle of the stops there, for the map. */
+  lat?: number;
+  lng?: number;
 }
 
 /** Stops closer than this (km) to the first stop of a group share one lookup. */
 const CLUSTER_KM = 12;
 const CONCURRENCY = 4;
 const CITY_CACHE = "tp-city-cache"; // "lat,lng" (2 dp) → CityHit
-const TRIP_CACHE = "tp-trip-cities"; // trip id → { sig, cities }
+const TRIP_CACHE = "tp-trip-cities-2"; // trip id → { sig, cities }
 
 type Pt = [number, number]; // [lng, lat]
 
@@ -99,6 +102,8 @@ async function mapPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): P
   return out;
 }
 
+const at = (hit: CityHit | null, [lng, lat]: Pt): CityHit | null => hit && { ...hit, lat, lng };
+
 const dedupe = (hits: (CityHit | null)[]) => {
   const seen = new Set<string>();
   const out: CityHit[] = [];
@@ -121,7 +126,7 @@ export async function tripCitiesQuick(id: string): Promise<CityHit[]> {
   const known = readCache<{ sig: string; cities: CityHit[] }>(TRIP_CACHE)[id];
   if (known?.sig === signature(pts) && known.cities.length) return known.cities;
   const spots = readCache<CityHit>(CITY_CACHE);
-  return dedupe(clusterCentres(pts).map(([lng, lat]) => spots[`${lat.toFixed(2)},${lng.toFixed(2)}`] ?? nearestKnownCity([lng, lat])));
+  return dedupe(clusterCentres(pts).map((c) => at(spots[`${c[1].toFixed(2)},${c[0].toFixed(2)}`] ?? nearestKnownCity(c), c)));
 }
 
 /**
@@ -140,11 +145,11 @@ export async function tripCities(id: string): Promise<CityHit[]> {
   let failed = false;
   const results = await mapPool(clusterCentres(pts), CONCURRENCY, async (c) => {
     try {
-      return (await reverse(c)) ?? nearestKnownCity(c);
+      return at((await reverse(c)) ?? nearestKnownCity(c), c);
     } catch {
       // Map lookup unreachable: use the nearest well-known city for now, and look again next time
       failed = true;
-      return nearestKnownCity(c);
+      return at(nearestKnownCity(c), c);
     }
   });
   const cities = dedupe(results);

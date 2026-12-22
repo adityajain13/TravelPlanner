@@ -24,6 +24,9 @@ export interface PlaceEntry {
   trip?: string;
   /** The manual place behind it, when there is one (only those can be removed). */
   manual?: VisitedPlace;
+  /** Cities: where it is, when known (dots on the background map). */
+  lat?: number;
+  lng?: number;
 }
 
 const KEY = "tp-visited";
@@ -53,7 +56,7 @@ export const placeKey = (name: string, lat?: number, lng?: number) =>
  */
 export function placeEntries(input: {
   countries: { cc?: string; name: string; trip?: string }[];
-  cities: { name: string; cc?: string; trip?: string }[];
+  cities: { name: string; cc?: string; trip?: string; lat?: number; lng?: number }[];
   manual: VisitedPlace[];
 }): { countries: PlaceEntry[]; cities: PlaceEntry[]; places: PlaceEntry[] } {
   const countries = new Map<string, PlaceEntry>();
@@ -72,7 +75,7 @@ export function placeEntries(input: {
     if (!c.name.trim()) continue;
     if (c.cc) country(c.cc, "");
     const key = cityKey(c.name, c.cc);
-    if (!cities.has(key)) cities.set(key, { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip });
+    if (!cities.has(key)) cities.set(key, { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip, lat: c.lat, lng: c.lng });
   }
   for (const p of input.manual) {
     if (p.kind === "place") {
@@ -88,6 +91,12 @@ export function placeEntries(input: {
       let e = cities.get(key);
       if (!e) cities.set(key, (e = { key, kind: "city", name: p.name.trim(), cc: p.cc?.toLowerCase() }));
       e.manual = p;
+      if (e.lat == null || e.lng == null) {
+        // A city that came along with a place has no spot of its own: use the place's
+        const from = p.lat != null && p.lng != null ? p : input.manual.find((x) => x.kind === "place" && x.lat != null && x.city && cityKey(x.city, x.cc) === key);
+        e.lat = from?.lat;
+        e.lng = from?.lng;
+      }
     }
   }
   return { countries: [...countries.values()], cities: [...cities.values()], places: [...places.values()] };
