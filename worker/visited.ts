@@ -17,7 +17,7 @@ async function keyFor(email: string) {
 }
 
 /*
- * GET /api/visited/cities?trips=a,b → { cities: { [tripId]: {name, cc, lat, lng}[] }, complete }
+ * GET /api/visited/cities?trips=a,b → { cities: { [tripId]: {name, cc, lat, lng, at}[] }, complete }
  * The cities and towns each trip's pinned stops are in, worked out here from the trip itself (so it
  * doesn't depend on the device reaching the map service). Stops within 12 km share one lookup; each
  * area is looked up once and remembered per trip in R2. A call makes at most LOOKUPS map requests;
@@ -28,6 +28,8 @@ const LOOKUPS = 36; // inside the 50 outbound requests a Worker call may make
 const UA = { "User-Agent": "travelplanner/1.0 (https://adityajain.ca/travelplanner)" };
 
 type City = { name: string; cc?: string };
+/** lat/lng: its first group of stops; at: every group of stops there, as [lat, lng]. */
+type Found = City & { lat: number; lng: number; at: [number, number][] };
 type Spots = Record<string, City | null>; // "lat,lng" (2 dp) → city, null = nothing named there
 
 function clusters(pts: number[][]): number[][] {
@@ -71,7 +73,7 @@ async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
   const ids = (url.searchParams.get("trips") ?? "").split(",").filter(isValidTripId).slice(0, 40);
   let budget = LOOKUPS;
   let complete = true;
-  const out: Record<string, (City & { lat: number; lng: number })[]> = {};
+  const out: Record<string, Found[]> = {};
   for (const id of ids) {
     if (!(await access(env, s, id))) continue;
     const snap = await env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(id)).read();
@@ -80,7 +82,7 @@ async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
     const obj = await env.ARCHIVE.get(key);
     const spots: Spots = obj ? ((await obj.json()) as Spots) : {};
     let changed = false;
-    const found: (City & { lat: number; lng: number })[] = [];
+    const found: Found[] = [];
     for (const c of clusters(pts)) {
       const k = `${c[1].toFixed(2)},${c[0].toFixed(2)}`;
       if (!(k in spots)) {
@@ -98,7 +100,10 @@ async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
         changed = true;
       }
       const hit = spots[k];
-      if (hit && !found.some((f) => f.cc === hit.cc && f.name.toLowerCase() === hit.name.toLowerCase())) found.push({ ...hit, lat: c[1], lng: c[0] });
+      if (!hit) continue;
+      const known = found.find((f) => f.cc === hit.cc && f.name.toLowerCase() === hit.name.toLowerCase());
+      if (known) known.at.push([c[1], c[0]]);
+      else found.push({ ...hit, lat: c[1], lng: c[0], at: [[c[1], c[0]]] });
     }
     if (changed) await env.ARCHIVE.put(key, JSON.stringify(spots), { httpMetadata: { contentType: "application/json" } });
     out[id] = found;

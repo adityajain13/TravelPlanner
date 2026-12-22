@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Globe2, Loader2, MapPin, Search, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronRight, Globe2, Loader2, MapPin, Search, X } from "lucide-react";
 import { Modal } from "../Modal";
 import { hasCoords, resolveDestination, searchDestinations, type Destination } from "../../lib/destinations";
 import { cityKey, countryKey, countryName, placeKey, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
@@ -9,6 +9,16 @@ import { reverse } from "../../lib/tripCities";
 
 /** Destination kinds that count as a country or a city (towns, regions and the like count as cities). */
 const AREA_KINDS = new Set(["country", "city", "town", "village", "locality", "district", "county", "state", "region", "island", "municipality"]);
+
+const CLOSED_KEY = "tp-been-closed";
+function readClosed(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(CLOSED_KEY) ?? "[]");
+    return Array.isArray(v) ? v : [];
+  } catch {
+    return [];
+  }
+}
 
 /** The same city found twice: same name and country, close together (Paris, Texas stays; so do two Springfields). */
 const sameArea = (a: Destination, b: Destination) =>
@@ -38,7 +48,7 @@ export function PlacesBeen({
 }: {
   countries: PlaceEntry[];
   cities: PlaceEntry[];
-  /** Single places added by hand (pins on trips only count, they aren't listed). */
+  /** Single places: pinned stops on trips and the ones added by hand. */
   places: PlaceEntry[];
   /** No manual places yet: show the hint. */
   empty: boolean;
@@ -108,9 +118,44 @@ export function PlacesBeen({
     return () => clearTimeout(t);
   }, [flash]);
 
+  // Pressing a country shows only its cities and places; pressing a city only its places
+  const [inCountry, setInCountry] = useState<PlaceEntry | null>(null);
+  const [inCity, setInCity] = useState<PlaceEntry | null>(null);
+  const clearFilter = () => (setInCountry(null), setInCity(null));
+  // Keep the dialog's height while filtering, so chips don't move from under the pointer as the lists get shorter
+  const holdHeight = () => {
+    if (body.current) body.current.style.minHeight = `${Math.min(body.current.offsetHeight, window.innerHeight * 0.7)}px`;
+  };
+  const pressCountry = (e: PlaceEntry) => {
+    holdHeight();
+    const next = inCountry?.key === e.key ? null : e;
+    setInCountry(next);
+    if (next && inCity && inCity.cc !== next.cc) setInCity(null);
+  };
+  const shownCities = inCountry ? cities.filter((e) => e.cc && e.cc === inCountry.cc) : cities;
+  const shownPlaces = places.filter((e) => (!inCountry || (e.cc && e.cc === inCountry.cc)) && (!inCity || e.cityKey === inCity.key));
+
+  // Folded sections, remembered on this device
+  const [closed, setClosed] = useState<string[]>(readClosed);
+  const fold = (id: string) => {
+    if (body.current) body.current.style.minHeight = "";
+    const next = closed.includes(id) ? closed.filter((x) => x !== id) : [...closed, id];
+    setClosed(next);
+    try {
+      localStorage.setItem(CLOSED_KEY, JSON.stringify(next));
+    } catch {
+      /* just not remembered */
+    }
+  };
+
+  // Already on the list: make sure it's on show, then flash it
   const highlight = (key: string) => {
+    clearFilter();
+    setClosed([]);
     setFlash(key);
-    body.current?.querySelector<HTMLElement>(`[data-place-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-place-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" })),
+    );
   };
 
   const existing = (d: Destination) => {
@@ -127,6 +172,7 @@ export function PlacesBeen({
   };
 
   async function pickSpot(h: GeoHit) {
+    clearFilter();
     const key = placeKey(h.name, h.lat, h.lng);
     setQ("");
     setResults([]);
@@ -142,6 +188,7 @@ export function PlacesBeen({
   }
 
   async function pick(d: Destination) {
+    clearFilter();
     const hit = existing(d);
     setQ("");
     setResults([]);
@@ -163,8 +210,12 @@ export function PlacesBeen({
   const keys = useListKeys("places-been-results", results, choose, status === "done" && !picking);
 
   const showResults = q.trim().length >= 2;
-  const sortedCountries = [...countries].sort(byName);
-  const sortedCities = [...cities].sort(byName);
+  const remove = (e: PlaceEntry) => {
+    if (inCountry?.key === e.key) setInCountry(null);
+    if (inCity?.key === e.key) setInCity(null);
+    onRemove(e.manual!.id);
+  };
+  const section = (id: string) => ({ flash, onRemove: remove, open: !closed.includes(id), onFold: () => fold(id) });
 
   return (
     <Modal title="Places you've been" icon={<Globe2 />} size="md" onClose={onClose}>
@@ -222,9 +273,23 @@ export function PlacesBeen({
           {empty && <p className="mt-3 text-sm text-muted">Been somewhere before you used Atlas? Add it here.</p>}
         </div>
 
-        <Section title="Countries" items={sortedCountries} flash={flash} onRemove={onRemove} />
-        <Section title="Cities" items={sortedCities} flash={flash} onRemove={onRemove} showCode />
-        {places.length > 0 && <Section title="Places you added" items={[...places].sort(byName)} flash={flash} onRemove={onRemove} showCode />}
+        <Section title="Countries" items={countries} {...section("countries")} selected={inCountry?.key} onPress={pressCountry} />
+        <Section
+          title={inCountry ? `Cities in ${inCountry.name}` : "Cities"}
+          items={shownCities}
+          {...section("cities")}
+          selected={inCity?.key}
+          onPress={(e) => (holdHeight(), setInCity(inCity?.key === e.key ? null : e))}
+          note={(e) => (inCountry ? undefined : e.cc?.toUpperCase())}
+          onClear={inCountry ? clearFilter : undefined}
+        />
+        <Section
+          title={inCity || inCountry ? `Places in ${(inCity ?? inCountry)!.name}` : "Places"}
+          items={shownPlaces}
+          {...section("places")}
+          note={(e) => (inCity ? undefined : (e.city ?? e.cc?.toUpperCase()))}
+          onClear={inCity ? () => setInCity(null) : inCountry ? clearFilter : undefined}
+        />
       </div>
     </Modal>
   );
@@ -235,46 +300,92 @@ function Section({
   items,
   flash,
   onRemove,
-  showCode,
+  open,
+  onFold,
+  selected,
+  onPress,
+  note,
+  onClear,
 }: {
   title: string;
   items: PlaceEntry[];
   flash: string | null;
-  onRemove: (id: string) => void;
-  showCode?: boolean;
+  onRemove: (e: PlaceEntry) => void;
+  open: boolean;
+  onFold: () => void;
+  /** Key of the entry the lists below are filtered by. */
+  selected?: string;
+  /** Makes the chips pressable filters. */
+  onPress?: (e: PlaceEntry) => void;
+  /** Small muted text after the name. */
+  note?: (e: PlaceEntry) => string | undefined;
+  /** This list is filtered: go back to all of it. */
+  onClear?: () => void;
 }) {
+  const sorted = useMemo(() => [...items].sort(byName), [items]);
   return (
     <section>
-      <h3 className="mb-2.5 text-[11px] font-semibold tracking-widest text-muted uppercase">
-        {title} <span className="tabular-nums">· {items.length}</span>
-      </h3>
-      {items.length === 0 ? (
+      <div className="mb-2.5 flex items-center gap-3">
+        <h3 className="min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={onFold}
+            aria-expanded={open}
+            className="-ml-1 flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-left text-[11px] font-semibold tracking-widest text-muted uppercase hover:text-fg focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+          >
+            <ChevronRight className={`size-3.5 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} aria-hidden />
+            <span className="min-w-0 truncate">{title}</span> <span className="tabular-nums">· {items.length}</span>
+          </button>
+        </h3>
+        {onClear && (
+          <button type="button" onClick={onClear} className="shrink-0 rounded-md px-1 text-[13px] font-semibold text-accent hover:underline">
+            Show all
+          </button>
+        )}
+      </div>
+      {!open ? null : sorted.length === 0 ? (
         <p className="text-sm text-muted">None yet.</p>
       ) : (
         <ul className="flex flex-wrap gap-2">
-          {items.map((e) => (
-            <li
-              key={e.key}
-              data-place-key={e.key}
-              title={e.trip}
-              className={`inline-flex max-w-full items-center gap-1.5 rounded-full border py-1 text-sm transition-colors duration-500 ${e.manual ? "pr-1 pl-3" : "px-3"} ${
-                flash === e.key ? "border-accent bg-accent/15" : "border-line bg-bg"
-              }`}
-            >
-              <span className="min-w-0 truncate">{e.name}</span>
-              {showCode && e.cc && <span className="text-[11px] font-semibold text-muted">{e.cc.toUpperCase()}</span>}
-              {e.manual && (
-                <button
-                  type="button"
-                  onClick={() => onRemove(e.manual!.id)}
-                  aria-label={`Remove ${e.name}`}
-                  className="grid size-6 shrink-0 place-items-center rounded-full text-muted hover:text-danger focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-                >
-                  <X className="size-3.5" />
-                </button>
-              )}
-            </li>
-          ))}
+          {sorted.map((e) => {
+            const extra = note?.(e);
+            const on = selected === e.key;
+            const label = (
+              <>
+                <span className="min-w-0 truncate">{e.name}</span>
+                {extra && <span className={`max-w-28 shrink-0 truncate text-[11px] font-semibold ${on ? "opacity-70" : "text-muted"}`}>{extra}</span>}
+              </>
+            );
+            const inner = `flex min-w-0 items-center gap-1.5 py-1 pl-3 ${e.manual ? "pr-1" : "pr-3"}`;
+            return (
+              <li
+                key={e.key}
+                data-place-key={e.key}
+                title={e.trip}
+                className={`inline-flex max-w-full items-center rounded-full border text-sm ${
+                  on ? "border-accent bg-accent font-semibold text-on-accent" : flash === e.key ? "border-accent bg-accent/15" : `border-line bg-bg ${onPress ? "hover:border-muted" : ""}`
+                }`}
+              >
+                {onPress ? (
+                  <button type="button" aria-pressed={on} onClick={() => onPress(e)} className={`${inner} cursor-pointer rounded-full focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none`}>
+                    {label}
+                  </button>
+                ) : (
+                  <span className={inner}>{label}</span>
+                )}
+                {e.manual && (
+                  <button
+                    type="button"
+                    onClick={() => onRemove(e)}
+                    aria-label={`Remove ${e.name}`}
+                    className={`mr-1 grid size-6 shrink-0 place-items-center rounded-full focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none ${on ? "" : "text-muted hover:text-danger"}`}
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

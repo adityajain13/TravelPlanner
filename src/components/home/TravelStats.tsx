@@ -2,8 +2,8 @@ import { continentOf } from "../../lib/continents";
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import type { TripIndexRow } from "../../lib/db";
-import { loadTripStats } from "../../lib/tripStats";
-import { tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
+import { loadTripPlaces, type TripPlace } from "../../lib/tripStats";
+import { cityOf, tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
 import { placeEntries, useVisited } from "../../lib/visited";
 import { statusOf } from "../../lib/tripStatus";
 import { CountUp } from "../motion";
@@ -28,15 +28,15 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
   const key = counted.map((t) => t.id).join(",");
   // Places (from the trips on this device) come back fast; cities need a map lookup per area, so they
   // load separately and fill in trip by trip, and never hold the places count up
-  const [placesLoaded, setPlacesLoaded] = useState<{ key: string; places: number } | null>(null);
+  const [placesLoaded, setPlacesLoaded] = useState<{ key: string; places: Record<string, TripPlace[]> } | null>(null);
   const [citiesLoaded, setCitiesLoaded] = useState<{ key: string; cities: Record<string, CityHit[]>; done: boolean } | null>(null);
   useEffect(() => {
     if (!key) return;
     const ids = key.split(",");
     let cancelled = false;
     const run = () => {
-      void Promise.all(ids.map((id) => loadTripStats(id).catch(() => ({ places: 0, km: 0 })))).then((all) => {
-        if (!cancelled) setPlacesLoaded({ key, places: all.reduce((s, x) => s + x.places, 0) });
+      void Promise.all(ids.map((id) => loadTripPlaces(id).catch(() => [] as TripPlace[]))).then((all) => {
+        if (!cancelled) setPlacesLoaded({ key, places: Object.fromEntries(ids.map((id, i) => [id, all[i]])) });
       });
       // Offline estimate first, so Cities never waits on the map service; then the real lookups replace it trip by trip
       const found: Record<string, CityHit[]> = {};
@@ -83,7 +83,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
     };
   }, [key]);
 
-  const placeCount = placesLoaded?.key === key ? placesLoaded.places : null;
+  const tripPlaces = placesLoaded?.key === key ? placesLoaded.places : null;
   const tripCityLists = citiesLoaded?.key === key ? citiesLoaded.cities : null;
 
   const { countries, cities, places } = useMemo(
@@ -91,9 +91,17 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
       placeEntries({
         countries: counted.map((t) => ({ cc: t.countryCode, name: t.destination ?? "", trip: t.title })),
         cities: tripCityLists ? counted.flatMap((t) => (tripCityLists[t.id] ?? []).map((c) => ({ ...c, trip: t.title }))) : [],
+        places: tripPlaces
+          ? counted.flatMap((t) =>
+              (tripPlaces[t.id] ?? []).map((p) => {
+                const city = cityOf(p.lat, p.lng, tripCityLists?.[t.id] ?? []);
+                return { ...p, city: city?.name, cc: city?.cc ?? t.countryCode, trip: t.title };
+              }),
+            )
+          : [],
         manual,
       }),
-    [counted, tripCityLists, manual],
+    [counted, tripCityLists, tripPlaces, manual],
   );
 
   if (counted.length === 0 && manual.length === 0) return null;
@@ -104,8 +112,8 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
     { label: "Continents", value: continents },
     { label: "Countries", value: countries.length, onClick: () => setDialog(true), open: true },
     { label: "Cities", value: cities.length, pending: !!key && !tripCityLists && cities.length === 0, onClick: () => setDialog(true), open: true },
-    // Pins on trip days, plus single places added by hand
-    { label: "Places", value: (placeCount ?? 0) + places.length, pending: !!key && placeCount === null, onClick: () => setDialog(true), open: true },
+    // Pins on trip days, plus single places added by hand; the same spot on several days counts once
+    { label: "Places", value: places.length, pending: !!key && !tripPlaces, onClick: () => setDialog(true), open: true },
   ];
 
   return (

@@ -101,6 +101,16 @@ function entries(): Entry[] {
   return built;
 }
 
+/** Country code for a destination typed as text ("Iceland", "Kyoto, Japan"); undefined when it isn't a name we know. */
+export function countryCodeOf(name: string): string | undefined {
+  for (const part of [name, name.split(",").pop() ?? ""]) {
+    const n = norm(part);
+    const hit = n && entries().find((e) => e.keys.includes(n));
+    if (hit) return hit.d.countryCode;
+  }
+  return undefined;
+}
+
 /** Optimal string alignment distance (Levenshtein + adjacent swaps, so "korae" is 1 from "korea"). */
 function osa(a: string, b: string): number {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);

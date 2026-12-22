@@ -1,3 +1,4 @@
+import { countryCodeOf } from "./destinations";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** A country, city or single place (a landmark, a restaurant) you've been to, added by hand (trips count on their own). */
@@ -24,6 +25,9 @@ export interface PlaceEntry {
   trip?: string;
   /** The manual place behind it, when there is one (only those can be removed). */
   manual?: VisitedPlace;
+  /** Places: the city it's in, when known (cityKey is that city's key). */
+  city?: string;
+  cityKey?: string;
   /** Cities: where it is, when known (dots on the background map). */
   lat?: number;
   lng?: number;
@@ -57,12 +61,16 @@ export const placeKey = (name: string, lat?: number, lng?: number) =>
 export function placeEntries(input: {
   countries: { cc?: string; name: string; trip?: string }[];
   cities: { name: string; cc?: string; trip?: string; lat?: number; lng?: number }[];
+  /** Pinned stops on trips. */
+  places?: { name: string; cc?: string; city?: string; trip?: string; lat: number; lng: number }[];
   manual: VisitedPlace[];
 }): { countries: PlaceEntry[]; cities: PlaceEntry[]; places: PlaceEntry[] } {
   const countries = new Map<string, PlaceEntry>();
   const cities = new Map<string, PlaceEntry>();
   const places = new Map<string, PlaceEntry>();
-  const country = (cc: string | undefined, name: string, trip?: string) => {
+  const country = (code: string | undefined, name: string, trip?: string) => {
+    // Older trips have only a typed destination: find its country, or it would be listed twice
+    const cc = code ?? countryCodeOf(name);
     if (!cc && !name.trim()) return undefined;
     const key = countryKey(cc, name);
     let e = countries.get(key);
@@ -77,11 +85,19 @@ export function placeEntries(input: {
     const key = cityKey(c.name, c.cc);
     if (!cities.has(key)) cities.set(key, { key, kind: "city", name: c.name.trim(), cc: c.cc?.toLowerCase(), trip: c.trip, lat: c.lat, lng: c.lng });
   }
+  for (const p of input.places ?? []) {
+    if (!p.name.trim()) continue;
+    const key = placeKey(p.name, p.lat, p.lng);
+    if (!places.has(key))
+      places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.trip, city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined });
+  }
   for (const p of input.manual) {
     if (p.kind === "place") {
       if (p.cc) country(p.cc, "");
       const key = placeKey(p.name, p.lat, p.lng);
-      if (!places.has(key)) places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), trip: p.city, manual: p });
+      const e = places.get(key);
+      if (e) e.manual = p;
+      else places.set(key, { key, kind: "place", name: p.name.trim(), cc: p.cc?.toLowerCase(), city: p.city, cityKey: p.city ? cityKey(p.city, p.cc) : undefined, manual: p });
     } else if (p.kind === "country") {
       const e = country(p.cc, p.name);
       if (e) e.manual = p;

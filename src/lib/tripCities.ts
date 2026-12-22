@@ -11,13 +11,15 @@ export interface CityHit {
   /** Middle of the stops there, for the map. */
   lat?: number;
   lng?: number;
+  /** Middle of every group of stops there, as [lat, lng]: tells which city a stop belongs to. */
+  at?: [number, number][];
 }
 
 /** Stops closer than this (km) to the first stop of a group share one lookup. */
 const CLUSTER_KM = 12;
 const CONCURRENCY = 4;
 const CITY_CACHE = "tp-city-cache"; // "lat,lng" (2 dp) → CityHit
-const TRIP_CACHE = "tp-trip-cities-2"; // trip id → { sig, cities }
+const TRIP_CACHE = "tp-trip-cities-3"; // trip id → { sig, cities }
 
 type Pt = [number, number]; // [lng, lat]
 
@@ -36,6 +38,18 @@ function putCache<T>(key: string, id: string, value: T) {
   } catch {
     /* storage full or blocked: the lookup just runs again next time */
   }
+}
+
+/** The trip city a spot is in: the one with the closest group of stops. */
+export function cityOf(lat: number, lng: number, cities: CityHit[]): CityHit | undefined {
+  let best: CityHit | undefined;
+  let bestKm = 40;
+  for (const c of cities)
+    for (const [y, x] of c.at ?? (c.lat != null && c.lng != null ? [[c.lat, c.lng]] : [])) {
+      const km = distanceKm([x, y], [lng, lat]);
+      if (km < bestKm) (bestKm = km), (best = c);
+    }
+  return best;
 }
 
 /** Pinned stops on the trip's days, as [lng, lat] (same rule as tripStats). */
@@ -102,17 +116,18 @@ async function mapPool<T, R>(items: T[], n: number, fn: (t: T) => Promise<R>): P
   return out;
 }
 
-const at = (hit: CityHit | null, [lng, lat]: Pt): CityHit | null => hit && { ...hit, lat, lng };
+const at = (hit: CityHit | null, [lng, lat]: Pt): CityHit | null => hit && { ...hit, lat, lng, at: [[lat, lng]] };
 
 const dedupe = (hits: (CityHit | null)[]) => {
-  const seen = new Set<string>();
-  const out: CityHit[] = [];
+  const out = new Map<string, CityHit>();
   for (const hit of hits) {
     if (!hit) continue;
     const k = `${hit.cc ?? ""}|${hit.name.toLowerCase()}`;
-    if (!seen.has(k)) seen.add(k), out.push(hit);
+    const known = out.get(k);
+    if (known) known.at = [...(known.at ?? []), ...(hit.at ?? [])];
+    else out.set(k, { ...hit });
   }
-  return out;
+  return [...out.values()];
 };
 
 /**
