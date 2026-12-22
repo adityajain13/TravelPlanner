@@ -155,6 +155,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
           countries={countries}
           cities={cities}
           places={places}
+          hidden={manual.filter((p) => p.kind === "hidden")}
           empty={!manual.some((p) => p.kind !== "hidden")}
           onAdd={add}
           onRemove={remove}

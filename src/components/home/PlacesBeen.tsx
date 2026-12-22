@@ -54,6 +54,7 @@ export function PlacesBeen({
   countries,
   cities,
   places,
+  hidden: hiddenRows,
   empty,
   onAdd,
   onRemove,
@@ -63,6 +64,8 @@ export function PlacesBeen({
   cities: PlaceEntry[];
   /** Single places: pinned stops on trips and the ones added by hand. */
   places: PlaceEntry[];
+  /** Rows that were removed. */
+  hidden: VisitedPlace[];
   /** No manual places yet: show the hint. */
   empty: boolean;
   onAdd: (p: VisitedPlace) => void;
@@ -162,6 +165,13 @@ export function PlacesBeen({
   const shownCities = inCountry ? cities.filter((e) => e.cc && e.cc === inCountry.cc) : cities;
   const shownPlaces = places.filter((e) => (!inCountry || (e.cc && e.cc === inCountry.cc)) && (!inCity || e.cityKey === inCity.key));
 
+  const [undo, setUndo] = useState<{ name: string; run: () => void } | null>(null);
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(t);
+  }, [undo]);
+
   // Folded sections, remembered on this device
   const [closed, setClosed] = useState<string[]>(readClosed);
   const fold = (id: string) => {
@@ -184,6 +194,9 @@ export function PlacesBeen({
       requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-place-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" })),
     );
   };
+
+  /** Picked by name in the search after being removed: list it again, with whatever trips have in it. */
+  const unhide = (key: string) => hiddenRows.filter((h) => (h.key ?? "") === key).forEach((h) => onRemove(h.id));
 
   const existing = (d: Destination) => {
     const cc = d.countryCode?.toLowerCase();
@@ -208,6 +221,7 @@ export function PlacesBeen({
     const where = await reverse([h.lng, h.lat]).catch(() => null);
     const cc = (h.countryCode ?? where?.cc)?.toLowerCase();
     const city = where?.name && where.name.toLowerCase() !== h.name.toLowerCase() ? where.name : undefined;
+    unhide(key);
     onAdd({ id: newId(), name: h.name, kind: "place", city, cc, lat: h.lat, lng: h.lng, addedAt: Date.now() });
     if (city && !cities.some((e) => e.key === cityKey(city, cc))) onAdd({ id: newId(), name: city, kind: "city", cc, lat: h.lat, lng: h.lng, addedAt: Date.now() });
     if (cc) addCountry(cc);
@@ -226,6 +240,7 @@ export function PlacesBeen({
     const kind = d.kind === "country" ? "country" : "city";
     const cc = place.countryCode?.toLowerCase();
     const coords = hasCoords(place) ? { lat: place.lat, lng: place.lng } : {};
+    unhide(kind === "country" ? countryKey(cc, place.name) : cityKey(place.name, cc));
     onAdd({ id: newId(), name: place.name, kind, cc, ...coords, addedAt: Date.now() });
     // A city brings its country along, unless the country is already shown
     if (kind === "city" && cc) addCountry(cc, d.context);
@@ -237,12 +252,23 @@ export function PlacesBeen({
   const keys = useListKeys("places-been-results", results, choose, status === "done" && !picking);
 
   const showResults = q.trim().length >= 2;
+  // One way: trips add to this list, and nothing done here changes a trip
   const remove = (e: PlaceEntry) => {
     if (inCountry?.key === e.key) setInCountry(null);
     if (inCity?.key === e.key) setInCity(null);
+    holdHeight();
     if (e.manual) onRemove(e.manual.id);
-    // A stop from a trip stays in the trip: just remember not to list it
-    else onAdd({ id: newId(), name: e.name, kind: "hidden", lat: e.lat, lng: e.lng, addedAt: Date.now() });
+    // What a trip put here stays in the trip: just remember not to list it. (A country also comes from its cities.)
+    const hide: VisitedPlace | null = e.trip || e.kind === "country" ? { id: newId(), name: e.name, kind: "hidden", key: e.key, addedAt: Date.now() } : null;
+    if (hide) onAdd(hide);
+    setUndo({
+      name: e.name,
+      run: () => {
+        if (hide) onRemove(hide.id);
+        if (e.manual) onAdd(e.manual);
+        setUndo(null);
+      },
+    });
   };
   const section = (id: string) => ({ flash, onRemove: remove, open: !closed.includes(id), onFold: () => fold(id) });
 
@@ -319,6 +345,17 @@ export function PlacesBeen({
           note={(e) => (inCity ? undefined : (e.city ?? e.cc?.toUpperCase()))}
           onClear={inCity ? () => setInCity(null) : inCountry ? clearFilter : undefined}
         />
+        {undo && (
+          // Floats over the end of the list, taking no room: the next × stays where it is
+          <div className="sticky bottom-0 z-10 !mt-0 h-0">
+          <div role="status" className="absolute inset-x-0 bottom-0 flex items-center gap-3 rounded-full border border-line bg-surface-2 py-2 pr-2 pl-4 text-sm shadow-xl">
+            <span className="min-w-0 flex-1 truncate">Removed {undo.name}</span>
+            <button type="button" onClick={undo.run} className="shrink-0 rounded-full px-3 py-1 font-semibold text-accent hover:bg-surface">
+              Undo
+            </button>
+          </div>
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -352,7 +389,6 @@ function Section({
   onClear?: () => void;
 }) {
   const sorted = useMemo(() => [...items].sort(byName), [items]);
-  const removable = (e: PlaceEntry) => !!e.manual || e.kind === "place";
   return (
     <section>
       <div className="mb-2.5 flex items-center gap-3">
@@ -386,7 +422,7 @@ function Section({
                 {extra && <span className={`max-w-28 shrink-0 truncate text-[11px] font-semibold ${on ? "opacity-70" : "text-muted"}`}>{extra}</span>}
               </>
             );
-            const inner = `flex min-w-0 items-center gap-1.5 py-1 pl-3 ${removable(e) ? "pr-1" : "pr-3"}`;
+            const inner = `flex min-w-0 items-center gap-1.5 py-1 pr-1 pl-3`;
             return (
               <li
                 key={e.key}
@@ -403,7 +439,6 @@ function Section({
                 ) : (
                   <span className={inner}>{label}</span>
                 )}
-                {removable(e) && (
                   <button
                     type="button"
                     onClick={() => onRemove(e)}
@@ -412,7 +447,6 @@ function Section({
                   >
                     <X className="size-3.5" />
                   </button>
-                )}
               </li>
             );
           })}
