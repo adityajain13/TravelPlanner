@@ -7,25 +7,50 @@
 .world-bg::before {
   content: "";
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
   z-index: -1;
   pointer-events: none;
-  background: var(--fg);
   opacity: 0.09;
-  /* Phones: fills the whole screen top to bottom, centred on Europe and Africa; wider screens: the whole map */
-  -webkit-mask: url("./world.svg") 52% 50% / auto 100% no-repeat;
-  mask: url("./world.svg") 52% 50% / auto 100% no-repeat;
+  /* Phones: full screen height, drifting slowly around the world. Three copies side by side slide by exactly
+     one copy, so the loop has no jump; only transform moves, so it costs no repainting. Starts on Europe/Africa. */
+  --map-h: 100vh;
+  height: var(--map-h);
+  width: calc(var(--map-h) * 6.86325);
+  background: url("./world.svg") 0 0 / calc(100% / 3) 100% repeat-x;
+  animation: world-drift 240s linear -100s infinite;
 }
-@media (min-width: 768px) {
+@supports (height: 100lvh) {
   .world-bg::before {
-    -webkit-mask-position: 50% 50%;
-    mask-position: 50% 50%;
-    -webkit-mask-size: min(96vw, 190vh) auto;
-    mask-size: min(96vw, 190vh) auto;
+    --map-h: 100lvh;
   }
 }
 .dark .world-bg::before {
+  background-image: url("./world-dark.svg");
   opacity: 0.16;
+}
+@keyframes world-drift {
+  to {
+    transform: translateX(calc(-100% / 3));
+  }
+}
+@media (max-width: 767.98px) and (prefers-reduced-motion: reduce) {
+  .world-bg::before {
+    animation: none;
+    transform: translateX(-13.9%);
+  }
+}
+/* Wider screens: the whole map, still */
+@media (min-width: 768px) {
+  .world-bg::before {
+    inset: 0;
+    width: auto;
+    height: auto;
+    background-position: 50% 50%;
+    background-size: min(96vw, 190vh) auto;
+    background-repeat: no-repeat;
+    animation: none;
+  }
 }
 
 /* Passport stamp on finished trips: inked, speckled, screened in dark mode */
