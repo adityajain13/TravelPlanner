@@ -99,6 +99,7 @@ export function useNativeBridge({ tripId, state, timed, legsBySection, convert }
     // Only a trip that is on now or starts within two days
     if (!(state.meta.startDate <= addDays(today, 2) && state.meta.endDate >= today)) return;
     const url = location.origin + location.pathname;
+    const reminderUrl = `${url}?from=reminder`; // tapping a reminder opens the trip (see openAtHome in lib/native.ts)
     const snapshot = () => {
       const now = Date.now();
       const t = planFor(state, timed, today);
@@ -115,7 +116,7 @@ export function useNativeBridge({ tripId, state, timed, legsBySection, convert }
         tomorrow: m.entries,
         cards: walletSummary(state, convert).map((w) => ({ id: w.id, name: w.name, owner: w.owner, currency: w.currency, balance: w.balance, loaded: w.loaded, spent: w.spent })),
       };
-      const reminders = [...remindersFor(today, t, legsBySection, url, now), ...remindersFor(tomorrow, m, legsBySection, url, now)];
+      const reminders = [...remindersFor(today, t, legsBySection, reminderUrl, now), ...remindersFor(tomorrow, m, legsBySection, reminderUrl, now)];
       return { data, reminders };
     };
     const push = () => {

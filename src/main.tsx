@@ -11,9 +11,11 @@ import { ShareJoin } from "./pages/ShareJoin";
 import { RequireAuth } from "./components/RequireAuth";
 import { NotFound } from "./pages/NotFound";
 import { RouteError, reloadOnce } from "./components/RouteError";
-import "./lib/native";
+import { openAtHome } from "./lib/native";
 import { installPointerEffects } from "./components/motion";
 import { GlobeSpinner } from "./components/Logo";
+
+openAtHome(import.meta.env.BASE_URL);
 
 // Desktop only: magnetic primary buttons and the card spotlight
 installPointerEffects();

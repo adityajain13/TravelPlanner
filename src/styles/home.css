@@ -8,14 +8,16 @@
 .world-bg::before {
   content: "";
   position: fixed;
-  top: 0;
+  /* Land is top-heavy (Arctic coasts, empty Southern Ocean): slightly smaller and lower, it sits centred on screen */
+  top: calc(var(--screen-h) * 0.12);
   left: 0;
   z-index: -1;
   pointer-events: none;
   opacity: 0.09;
   /* Phones: full screen height, drifting slowly around the world. Three copies side by side slide by exactly
      one copy, so the loop has no jump; only transform moves, so it costs no repainting. Starts on Europe/Africa. */
-  --map-h: 100vh;
+  --screen-h: 100vh;
+  --map-h: calc(var(--screen-h) * 0.94);
   height: var(--map-h);
   width: calc(var(--map-h) * 6.08365);
   background: url("./world-loop.svg") 0 0 / calc(100% / 3) 100% repeat-x;
@@ -23,7 +25,7 @@
 }
 @supports (height: 100lvh) {
   .world-bg::before {
-    --map-h: 100lvh;
+    --screen-h: 100lvh;
   }
 }
 .dark .world-bg::before {

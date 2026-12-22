@@ -19,6 +19,34 @@ declare global {
 export const native = () => window.AtlasAndroid;
 export const isNativeApp = () => !!window.AtlasAndroid;
 
+/**
+ * The app's launcher icon loads the trip its widgets show. Opening the app should land on the trips page, so a
+ * fresh start on a bare trip address goes home instead. Widget buttons (?native=…) and reminders
+ * (?from=reminder) still open the trip, as do reloads and anything after the first page.
+ * Runs before the router reads the address.
+ */
+export function openAtHome(base: string) {
+  const url = new URL(location.href);
+  const from = url.searchParams.has("from");
+  if (from) {
+    url.searchParams.delete("from");
+    history.replaceState(history.state, "", url);
+  }
+  if (!isNativeApp()) return;
+  // sessionStorage lives as long as the app's web view, so no mark means the app was just started
+  let fresh = false;
+  try {
+    fresh = !sessionStorage.getItem("tp-started");
+    sessionStorage.setItem("tp-started", "1");
+  } catch {
+    /* no storage: leave the address alone */
+  }
+  if (!fresh || from || url.search) return;
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  if (nav && nav.type !== "navigate") return;
+  if (url.pathname.startsWith(`${base}trip/`)) history.replaceState(null, "", base);
+}
+
 export interface WidgetEntry {
   id: string;
   kind: "stop" | "booking";
