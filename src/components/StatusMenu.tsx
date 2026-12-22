@@ -66,7 +66,7 @@ export function StatusMenu({
   const Icon = live ? Plane : ICON[value];
   const card = variant === "card";
   const pill = card
-    ? `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${live || value === "booked" ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted"}`
+    ? `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-semibold ${live || value === "booked" ? "bg-[color-mix(in_srgb,var(--accent)_16%,var(--card,var(--surface)))] text-accent" : "bg-surface-2 text-fg"}`
     : "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-black/35 px-3.5 py-1.5 font-semibold text-white backdrop-blur hover:bg-black/55";
   const iconClass = card ? "size-3.5" : "size-4";
   const content = trigger ?? (

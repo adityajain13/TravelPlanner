@@ -46,21 +46,23 @@ export function PassportStamp({ trip }: { trip: TripIndexRow }) {
   const labelSize = label.length <= 7 ? "text-[7px] tracking-widest sm:text-[8px]" : label.length <= 10 ? "text-[6px] tracking-wider sm:text-[7px]" : "text-[5.5px] tracking-wide sm:text-[6px]";
   const end = trip.endDate ? parseISODate(trip.endDate) : null;
   const when = end ? `${MONTHS[end.getUTCMonth()]} ${end.getUTCFullYear()}` : "";
-  const ink = trip.hue != null ? `hsl(${trip.hue} 65% 58%)` : "var(--accent)";
+  const ink = trip.hue != null ? `hsl(${trip.hue} 70% var(--ink-l, 40%))` : "var(--accent)";
 
   return (
     <div
       aria-hidden
       // Stands in for the "Done" pill on the card (tapping it opens the status menu)
-      className="stamp relative grid size-[66px] place-items-center rounded-full sm:size-[70px]"
+      className="stamp-disc relative grid size-[66px] place-items-center rounded-full sm:size-[70px]"
       style={{ rotate: `${stampAngle(trip.id)}deg`, "--ink": ink } as CSSProperties}
     >
+      <span className="stamp absolute inset-0 grid place-items-center rounded-full">
       <span className="absolute inset-0 rounded-full border-2 border-current" />
       <span className="absolute inset-1 rounded-full border border-dashed border-current" />
       <span className="flex flex-col items-center text-center leading-none font-semibold uppercase">
         {label && <span className={`${labelSize} max-w-[60px] whitespace-nowrap sm:max-w-[70px]`}>{label}</span>}
         <span className="mt-1 font-display text-[12px] font-bold whitespace-nowrap sm:text-[14px]">{when}</span>
         <span className="mt-1 text-[6px] tracking-widest sm:text-[7px]">✦ ATLAS ✦</span>
+      </span>
       </span>
     </div>
   );

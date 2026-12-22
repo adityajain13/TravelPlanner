@@ -222,24 +222,24 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
           <li key={t.id} className="group relative isolate flex items-center overflow-hidden transition-colors [--card:var(--surface)] first:rounded-t-2xl last:rounded-b-2xl hover:bg-surface-2 hover:[--card:var(--surface-2)]">
             {t.cover && (
               // The trip's cover on the right half; a gradient into the card colour sits over it so the text reads on solid colour
-              <>
+              // Clipped together, so the hover zoom can't push the photo out past its fade
+              <div aria-hidden className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-3/5 overflow-hidden sm:w-1/2">
                 <img
                   src={t.cover}
                   alt=""
                   loading="lazy"
                   decoding="async"
                   onError={(e) => (e.currentTarget.style.display = "none")}
-                  className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-3/5 object-cover opacity-90 transition-transform duration-500 group-hover:scale-105 sm:w-1/2"
+                  className="absolute inset-0 size-full object-cover opacity-90 transition-transform duration-500 group-hover:scale-105"
                 />
                 <div
-                  aria-hidden
-                  className="pointer-events-none absolute inset-y-0 right-0 -z-10 w-3/5 sm:w-1/2"
+                  className="absolute -inset-px"
                   style={{
                     background:
                       "linear-gradient(to right, var(--card) 0%, var(--card) 8%, color-mix(in srgb, var(--card) 70%, transparent) 40%, transparent 80%), linear-gradient(color-mix(in srgb, var(--card) 35%, transparent), color-mix(in srgb, var(--card) 35%, transparent))",
                   }}
                 />
-              </>
+              </div>
             )}
             {tripPhase(t, today).kind === "live" && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-accent" />}
             <Link to={`/trip/${t.id}`} className="flex min-w-0 flex-1 items-center gap-4 py-4 pr-2 pl-5">
@@ -278,7 +278,7 @@ function TripGroup({ title, trips, collapsible }: { title: string; trips: TripIn
             {/* Only the trip's creator can delete it; people it's shared with leave or remove it from this device */}
             <button
               onClick={() => setPending(t)}
-              className="mx-4 grid size-10 shrink-0 place-items-center rounded-full text-muted opacity-0 transition hover:bg-surface hover:text-danger group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
+              className="mx-4 grid size-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--card)_75%,transparent)] text-fg opacity-0 transition hover:bg-surface hover:text-danger group-hover:opacity-100 focus:opacity-100 max-md:opacity-100"
               aria-label={t.owner ? `Leave ${t.title}` : t.shareToken ? `Remove ${t.title}` : `Delete ${t.title}`}
               title={t.owner ? "Leave trip" : t.shareToken ? "Remove from this device" : "Delete trip"}
             >
