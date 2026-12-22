@@ -1,5 +1,6 @@
 /* Trips page, sign-in and not-found pages: a faint world map behind the content
-   (world.svg: Natural Earth land outlines, public domain, without Antarctica) */
+   (Natural Earth land outlines, public domain, without Antarctica. world*.svg: Natural Earth projection, shown whole;
+   world-loop*.svg: Miller projection, exactly 360 degrees wide and cut at the Bering Strait, so copies join up) */
 .world-bg {
   position: relative;
   isolation: isolate;
@@ -16,9 +17,9 @@
      one copy, so the loop has no jump; only transform moves, so it costs no repainting. Starts on Europe/Africa. */
   --map-h: 100vh;
   height: var(--map-h);
-  width: calc(var(--map-h) * 6.86325);
-  background: url("./world.svg") 0 0 / calc(100% / 3) 100% repeat-x;
-  animation: world-drift 240s linear -100s infinite;
+  width: calc(var(--map-h) * 6.08365);
+  background: url("./world-loop.svg") 0 0 / calc(100% / 3) 100% repeat-x;
+  animation: world-drift 240s linear -95s infinite;
 }
 @supports (height: 100lvh) {
   .world-bg::before {
@@ -26,7 +27,7 @@
   }
 }
 .dark .world-bg::before {
-  background-image: url("./world-dark.svg");
+  background-image: url("./world-loop-dark.svg");
   opacity: 0.16;
 }
 @keyframes world-drift {
@@ -37,7 +38,7 @@
 @media (max-width: 767.98px) and (prefers-reduced-motion: reduce) {
   .world-bg::before {
     animation: none;
-    transform: translateX(-13.9%);
+    transform: translateX(-13.2%);
   }
 }
 /* Wider screens: the whole map, still */
@@ -46,10 +47,14 @@
     inset: 0;
     width: auto;
     height: auto;
+    background-image: url("./world.svg");
     background-position: 50% 50%;
     background-size: min(96vw, 190vh) auto;
     background-repeat: no-repeat;
     animation: none;
+  }
+  .dark .world-bg::before {
+    background-image: url("./world-dark.svg");
   }
 }
 
