@@ -1,28 +1,29 @@
-/* Trips page, sign-in and not-found pages: faint world coastlines behind the content (Natural Earth 1:50m,
-   public domain, simplified, without Antarctica; centred on 11E, so the cut is in the Bering Strait).
-   world-loop*.svg: Miller, exactly 360 degrees wide so copies join up (phones, drifting).
-   world-fill*.svg: Mercator, whose shape is closest to a screen's, so filling the window crops the least. */
+/* Trips page, sign-in and not-found pages: faint world coastlines drifting slowly behind the content, on every
+   screen size (Natural Earth 1:50m, public domain, simplified, without Antarctica). world-loop*.svg is a Miller
+   projection exactly 360 degrees wide, cut in the Bering Strait, so copies join up. */
 .world-bg {
   position: relative;
   isolation: isolate;
 }
 .world-bg::before {
   content: "";
-  position: fixed;
-  /* Land is top-heavy (Arctic coasts, empty Southern Ocean): slightly smaller and lower, it sits centred on screen */
-  top: calc(var(--screen-h) * 0.12);
-  left: 0;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0.16;
-  /* Phones: full screen height, drifting slowly around the world. Three copies side by side slide by exactly
-     one copy, so the loop has no jump; only transform moves, so it costs no repainting. Starts on Europe/Africa. */
   --screen-h: 100vh;
-  --map-h: calc(var(--screen-h) * 0.94);
+  /* Nearly the screen's height; in short, wide windows big enough that one world still spans the window */
+  --map-h: max(var(--screen-h) * 0.94, 49.1vw);
+  --map-w: calc(var(--map-h) * 2.03822);
+  position: fixed;
+  /* Land is top-heavy (Arctic coasts, empty Southern Ocean): slightly lower, it sits centred on screen */
+  top: calc(var(--screen-h) * 0.12);
+  /* Four copies side by side, starting with Europe and Africa mid-screen in the second one. Sliding by exactly
+     one copy loops without a jump, and only transform moves, so nothing repaints. */
+  left: calc(50vw - var(--map-w) * 1.511);
+  z-index: -1;
+  width: calc(var(--map-w) * 4);
   height: var(--map-h);
-  width: calc(var(--map-h) * 6.09137);
-  background: url("./world-loop.svg") 0 0 / calc(100% / 3) 100% repeat-x;
-  animation: world-drift 240s linear -95s infinite;
+  pointer-events: none;
+  background: url("./world-loop.svg") 0 0 / 25% 100% repeat-x;
+  opacity: 0.16;
+  animation: world-drift 240s linear infinite;
 }
 @supports (height: 100lvh) {
   .world-bg::before {
@@ -35,29 +36,12 @@
 }
 @keyframes world-drift {
   to {
-    transform: translateX(calc(-100% / 3));
+    transform: translateX(-25%);
   }
 }
-@media (max-width: 767.98px) and (prefers-reduced-motion: reduce) {
+@media (prefers-reduced-motion: reduce) {
   .world-bg::before {
     animation: none;
-    transform: translateX(-13.2%);
-  }
-}
-/* Wider screens: fills the window at any size, still */
-@media (min-width: 768px) {
-  .world-bg::before {
-    inset: 0;
-    width: auto;
-    height: auto;
-    background-image: url("./world-fill.svg");
-    background-position: 50% 70%;
-    background-size: cover;
-    background-repeat: no-repeat;
-    animation: none;
-  }
-  .dark .world-bg::before {
-    background-image: url("./world-fill-dark.svg");
   }
 }
 
