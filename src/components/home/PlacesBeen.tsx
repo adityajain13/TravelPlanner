@@ -347,7 +347,7 @@ export function PlacesBeen({
         />
         {undo && (
           // Floats over the end of the list, taking no room: the next × stays where it is
-          <div className="sticky bottom-0 z-10 !mt-0 h-0">
+          <div className="sticky bottom-0 z-10 -mt-6 h-0">
           <div role="status" className="absolute inset-x-0 bottom-0 flex items-center gap-3 rounded-full border border-line bg-surface-2 py-2 pr-2 pl-4 text-sm shadow-xl">
             <span className="min-w-0 flex-1 truncate">Removed {undo.name}</span>
             <button type="button" onClick={undo.run} className="shrink-0 rounded-full px-3 py-1 font-semibold text-accent hover:bg-surface">
