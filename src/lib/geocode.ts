@@ -15,6 +15,10 @@ export interface GeoHit {
   category?: string;
   osmId?: string;
   countryCode?: string; // lowercase ISO-3166 alpha-2
+  /** What size of thing it is: "house", "street", "city", "county", "state", "country"… */
+  kind?: string;
+  /** The city it's in, when the search says. */
+  city?: string;
 }
 
 export interface GeoOpts {
@@ -84,6 +88,8 @@ function fromPhoton(f: PhotonFeature, q = ""): GeoHit {
     category: prettyCategory(p.osm_value),
     osmId: p.osm_id ? `${String(p.osm_type ?? "")}${p.osm_id}` : undefined,
     countryCode: p.countrycode ? String(p.countrycode).toLowerCase() : undefined,
+    kind: p.type ? String(p.type) : undefined,
+    city: p.city ? String(p.city) : undefined,
   };
 }
 
@@ -112,9 +118,10 @@ interface NominatimRow {
   name?: string;
   display_name: string;
   type?: string;
+  addresstype?: string;
   osm_type?: string;
   osm_id?: number;
-  address?: { country_code?: string };
+  address?: { country_code?: string; city?: string; town?: string; village?: string };
 }
 
 async function nominatim(q: string, o: GeoOpts): Promise<GeoHit[]> {
@@ -138,6 +145,8 @@ async function nominatim(q: string, o: GeoOpts): Promise<GeoHit[]> {
     category: prettyCategory(r.type),
     osmId: r.osm_type && r.osm_id ? `${r.osm_type[0].toUpperCase()}${r.osm_id}` : undefined,
     countryCode: r.address?.country_code?.toLowerCase(),
+    kind: r.addresstype,
+    city: r.address?.city ?? r.address?.town ?? r.address?.village,
   }));
 }
 

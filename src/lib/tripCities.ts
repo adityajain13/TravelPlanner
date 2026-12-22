@@ -18,8 +18,8 @@ export interface CityHit {
 /** Stops closer than this (km) to the first stop of a group share one lookup. */
 const CLUSTER_KM = 12;
 const CONCURRENCY = 4;
-const CITY_CACHE = "tp-city-cache"; // "lat,lng" (2 dp) → CityHit
-const TRIP_CACHE = "tp-trip-cities-3"; // trip id → { sig, cities }
+const CITY_CACHE = "tp-city-cache-2"; // "lat,lng" (2 dp) → CityHit
+const TRIP_CACHE = "tp-trip-cities-4"; // trip id → { sig, cities }
 
 type Pt = [number, number]; // [lng, lat]
 
@@ -81,21 +81,25 @@ function clusterCentres(pts: Pt[]): Pt[] {
   return groups.map((g) => [g.reduce((s, p) => s + p[0], 0) / g.length, g.reduce((s, p) => s + p[1], 0) / g.length]);
 }
 
-/** Photon's reverse lookup for one spot. Null when nothing named is there; throws on network or HTTP failure. */
+/** The city, town or village a spot is in (never a county, state or province). Null when there's none near; throws on network or HTTP failure. */
 export async function reverse([lng, lat]: Pt): Promise<CityHit | null> {
   const cacheKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   const cached = readCache<CityHit>(CITY_CACHE)[cacheKey];
   if (cached) return cached;
   // A slow or stalled lookup gives up after 8 s (that spot is tried again next time)
-  const ac = new AbortController();
-  const t = setTimeout(() => ac.abort(), 8000);
-  const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en`, { signal: ac.signal }).finally(() => clearTimeout(t));
-  if (!res.ok) throw new Error(`Photon ${res.status}`);
-  const json = (await res.json()) as { features?: { properties?: Record<string, unknown> }[] };
-  const p = json.features?.[0]?.properties;
-  if (!p) return null;
-  const name = [p.city, p.town, p.village, p.county, p.state, p.name].find((v): v is string => typeof v === "string" && v.trim() !== "");
-  if (!name) return null;
+  const ask = async (extra: string) => {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), 8000);
+    const res = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en${extra}`, { signal: ac.signal }).finally(() => clearTimeout(t));
+    if (!res.ok) throw new Error(`Photon ${res.status}`);
+    return ((await res.json()) as { features?: { properties?: Record<string, unknown> }[] }).features?.[0]?.properties;
+  };
+  const text = (...vs: unknown[]) => vs.find((v): v is string => typeof v === "string" && v.trim() !== "");
+  let p = await ask("");
+  let name = text(p?.city, p?.town, p?.village);
+  // Out in the country: the closest town or village within 40 km
+  if (!name) (p = await ask("&layer=city&radius=40")), (name = text(p?.name));
+  if (!p || !name) return null;
   const hit: CityHit = { name: name.trim(), cc: typeof p.countrycode === "string" ? p.countrycode.toLowerCase() : undefined };
   putCache(CITY_CACHE, cacheKey, hit);
   return hit;

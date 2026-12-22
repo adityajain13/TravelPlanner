@@ -49,7 +49,7 @@ export function TravelStats({ trips, today }: { trips: TripIndexRow[]; today: st
       // if it can't be reached (offline), this device looks them up instead
       void (async () => {
         try {
-          for (let round = 0; round < 6 && !cancelled; round++) {
+          for (let round = 0; round < 12 && !cancelled; round++) {
             const res = await fetch(`/travelplanner/api/visited/cities?trips=${encodeURIComponent(ids.join(","))}`, { credentials: "same-origin" });
             if (!res.ok) throw new Error(`cities ${res.status}`);
             const j = (await res.json()) as { cities: Record<string, CityHit[]>; complete: boolean };

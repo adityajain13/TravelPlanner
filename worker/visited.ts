@@ -24,7 +24,7 @@ async function keyFor(email: string) {
  * when there's more to do it says complete: false and the page asks again.
  */
 const CLUSTER_KM = 12;
-const LOOKUPS = 36; // inside the 50 outbound requests a Worker call may make
+const LOOKUPS = 15; // up to three requests each: inside the 50 outbound requests a Worker call may make
 const UA = { "User-Agent": "travelplanner/1.0 (https://adityajain.ca/travelplanner)" };
 
 type City = { name: string; cc?: string };
@@ -42,16 +42,21 @@ function clusters(pts: number[][]): number[][] {
   return groups.map((g) => [g.reduce((s, p) => s + p[0], 0) / g.length, g.reduce((s, p) => s + p[1], 0) / g.length]);
 }
 
+/** The city, town or village a spot is in, never a county, state or province. */
 async function lookup([lng, lat]: number[]): Promise<City | null | undefined> {
   // Photon first, Nominatim when Photon is down; undefined = both failed (try again next time)
   try {
-    const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en`, { headers: UA, signal: AbortSignal.timeout(6000) });
-    if (r.ok) {
-      const p = ((await r.json()) as { features?: { properties?: Record<string, unknown> }[] }).features?.[0]?.properties;
-      if (!p) return null;
-      const name = [p.city, p.town, p.village, p.county, p.state, p.name].find((v): v is string => typeof v === "string" && v.trim() !== "");
-      return name ? { name: name.trim(), cc: typeof p.countrycode === "string" ? p.countrycode.toLowerCase() : undefined } : null;
-    }
+    const ask = async (extra: string) => {
+      const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&limit=1&lang=en${extra}`, { headers: UA, signal: AbortSignal.timeout(6000) });
+      if (!r.ok) throw new Error(`Photon ${r.status}`);
+      return ((await r.json()) as { features?: { properties?: Record<string, unknown> }[] }).features?.[0]?.properties;
+    };
+    const text = (...vs: unknown[]) => vs.find((v): v is string => typeof v === "string" && v.trim() !== "");
+    let p = await ask("");
+    let name = text(p?.city, p?.town, p?.village);
+    // Out in the country: the closest town or village within 40 km
+    if (!name) (p = await ask("&layer=city&radius=40")), (name = text(p?.name));
+    return p && name ? { name: name.trim(), cc: typeof p.countrycode === "string" ? p.countrycode.toLowerCase() : undefined } : null;
   } catch {
     /* fall through to Nominatim */
   }
@@ -60,7 +65,7 @@ async function lookup([lng, lat]: number[]): Promise<City | null | undefined> {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?${q}`, { headers: UA, signal: AbortSignal.timeout(6000) });
     if (!r.ok) return undefined;
     const a = ((await r.json()) as { address?: Record<string, string> }).address;
-    const name = a && (a.city ?? a.town ?? a.village ?? a.municipality ?? a.county ?? a.state);
+    const name = a && (a.city ?? a.town ?? a.village ?? a.municipality);
     return name ? { name, cc: a?.country_code?.toLowerCase() } : null;
   } catch {
     return undefined;
@@ -78,7 +83,7 @@ async function tripCities(req: Request, env: Env, url: URL): Promise<Response> {
     if (!(await access(env, s, id))) continue;
     const snap = await env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(id)).read();
     const pts = snap.sections.filter((x) => x.key.startsWith("day:")).flatMap((x) => x.items).filter((it) => it.lat != null && it.lng != null).map((it) => [it.lng!, it.lat!]);
-    const key = `cities/${id}.json`;
+    const key = `cities-v2/${id}.json`;
     const obj = await env.ARCHIVE.get(key);
     const spots: Spots = obj ? ((await obj.json()) as Spots) : {};
     let changed = false;

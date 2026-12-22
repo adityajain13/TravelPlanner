@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Globe2, Loader2, MapPin, Search, X } from "lucide-react";
 import { Modal } from "../Modal";
-import { hasCoords, resolveDestination, searchDestinations, type Destination } from "../../lib/destinations";
+import { hasCoords, resolveDestination, localDestinations, searchDestinations, type Destination } from "../../lib/destinations";
 import { cityKey, countryKey, countryName, placeKey, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
 import { distanceKm, searchPlaces, type GeoHit } from "../../lib/geocode";
+import { nameMatch } from "../../lib/rankPlaces";
 import { useListKeys } from "../../lib/useListKeys";
 import { reverse } from "../../lib/tripCities";
 
-/** Destination kinds that count as a country or a city (towns, regions and the like count as cities). */
-const AREA_KINDS = new Set(["country", "city", "town", "village", "locality", "district", "county", "state", "region", "island", "municipality"]);
+/** Destination kinds that count as a country or a city (towns, villages and the like count as cities). */
+const AREA_KINDS = new Set(["country", "city", "town", "village", "locality", "district", "island", "municipality"]);
+
+/** City and country only. The state shows just when two results would otherwise look the same (two Springfields). */
+function noteFor(r: Result, all: Result[]): string {
+  if (r.type === "spot") return [r.h.city !== r.h.name && r.h.city, r.h.countryCode && countryName(r.h.countryCode)].filter(Boolean).join(", ") || "Place";
+  if (r.d.kind === "country") return "Country";
+  const twin = all.some((o) => o !== r && o.type === "dest" && o.d.name === r.d.name && o.d.countryCode === r.d.countryCode);
+  return (!twin && r.d.countryCode && countryName(r.d.countryCode)) || r.d.context || "City";
+}
 
 const CLOSED_KEY = "tp-been-closed";
 function readClosed(): string[] {
@@ -29,6 +38,9 @@ const sameArea = (a: Destination, b: Destination) =>
   hasCoords(a) &&
   hasCoords(b) &&
   distanceKm([a.lng, a.lat], [b.lng, b.lat]) < 50;
+
+/** Never offered: states, provinces, counties and other regions. */
+const REGION_KINDS = new Set(["state", "province", "county", "region", "state_district"]);
 
 /** A search result: a city or country, or a single place (landmark, restaurant…). */
 type Result = { type: "dest"; d: Destination } | { type: "spot"; h: GeoHit };
@@ -74,16 +86,17 @@ export function PlacesBeen({
     const ac = new AbortController();
     setStatus("searching");
     const t = setTimeout(() => {
-      // Cities and countries first, then single places; either search may fail on its own
+      // Cities and countries from one search, single places from the other; either may fail on its own
       Promise.all([
         searchDestinations(term, ac.signal).catch(() => [] as Destination[]),
         searchPlaces(term, { signal: ac.signal }).catch(() => [] as GeoHit[]),
       ])
-        .then(([dests, found]) => {
-          let spots = found;
+        .then(([allDests, found]) => {
+          const dests = allDests.filter((d) => !REGION_KINDS.has(d.kind));
+          let spots = found.filter((h) => !REGION_KINDS.has(h.kind ?? "") && h.kind !== "country");
           if (ac.signal.aborted) return;
           // Anything the city search finds that isn't a country or city-like area counts as a single place
-          // and a city the search lists several times (the city, its county, its region) shows once
+          // and a city the search lists several times (once per map outline) shows once
           const areas = dests
             .filter((d) => AREA_KINDS.has(d.kind))
             .filter((d, i, all) => !all.slice(0, i).some((o) => sameArea(o, d)));
@@ -91,11 +104,24 @@ export function PlacesBeen({
             .filter((d) => !AREA_KINDS.has(d.kind) && hasCoords(d))
             .map((d) => ({ name: d.name, lat: d.lat!, lng: d.lng!, countryCode: d.countryCode, address: d.context }));
           spots = [...asSpots, ...spots];
-          const seen = new Set(areas.map((d) => d.name.toLowerCase()));
-          const r: Result[] = [
-            ...areas.slice(0, 5).map((d) => ({ type: "dest" as const, d })),
-            ...spots.filter((h) => !seen.has(h.name.toLowerCase())).slice(0, 5).map((h) => ({ type: "spot" as const, h })),
-          ];
+          // Best match for what was typed first, whatever its size. Equally good: well-known cities and countries, then
+          // the general search's order, which puts the famous one first (Central Park the park before the small town)
+          const near = (h: GeoHit, d: Destination) => h.name.toLowerCase() === d.name.toLowerCase() && hasCoords(d) && distanceKm([h.lng, h.lat], [d.lng, d.lat]) < 50;
+          const known = new Set(localDestinations(term).map((d) => `${d.name}|${d.countryCode}`));
+          const fame = (i: number) => (i < 0 ? 3.5 : i);
+          const ranked = [
+            ...areas.map((d) => ({
+              r: { type: "dest", d } as Result,
+              score: nameMatch(term, d.name, `${d.context} ${d.countryCode ? countryName(d.countryCode) : ""}`),
+              order: d.kind === "country" || known.has(`${d.name}|${d.countryCode}`) ? -1 : fame(found.findIndex((h) => near(h, d))),
+            })),
+            ...spots
+              .filter((h) => !areas.some((d) => near(h, d)))
+              .map((h) => ({ r: { type: "spot", h } as Result, score: nameMatch(term, h.name, h.address), order: fame(found.indexOf(h)) })),
+          ].sort((x, y) => y.score - x.score || x.order - y.order);
+          // Once something matches every word, leave out what only matches some
+          const full = ranked.some((x) => x.score >= 3);
+          const r = ranked.filter((x) => !full || x.score >= 3).slice(0, 8).map((x) => x.r);
           setResults(r);
           setStatus(r.length ? "done" : "none");
         })
@@ -243,7 +269,7 @@ export function PlacesBeen({
                 <ul {...keys.list} className="max-h-60 overflow-y-auto">
                   {results.map((r, i) => {
                     const name = r.type === "dest" ? r.d.name : r.h.name;
-                    const note = r.type === "dest" ? r.d.context || (r.d.kind === "country" ? "Country" : r.d.kind) : r.h.address || "Place";
+                    const note = noteFor(r, results);
                     return (
                       <li key={`${r.type}-${name}-${i}`} className="border-t border-line first:border-t-0">
                         <button
