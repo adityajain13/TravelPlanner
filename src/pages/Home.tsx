@@ -151,7 +151,7 @@ export function Home() {
 
       <TripGroup title="Booked" trips={booked} />
       <TripGroup title="Planning" trips={planning} />
-      <TripGroup title="Done" trips={done} collapsible stats={stats} />
+      <TripGroup title="Done" trips={done} stats={stats} />
 
       {importing && <WanderlogImport onClose={() => setImporting(false)} />}
       {creating && <NewTripModalB onClose={() => setCreating(false)} onCreated={(id) => navigate(`/trip/${id}`)} />}
@@ -159,29 +159,32 @@ export function Home() {
   );
 }
 
-const DONE_OPEN_KEY = "tp-done-open";
-function readDoneOpen() {
+/** Which sections are open is remembered per device. Until you choose: booked and planning open, done folded. */
+const openKey = (title: string) => `tp-${title.toLowerCase()}-open`;
+function readOpen(title: string) {
+  const fallback = title !== "Done";
   try {
-    return localStorage.getItem(DONE_OPEN_KEY) === "1";
+    const v = localStorage.getItem(openKey(title));
+    return v === null ? fallback : v === "1";
   } catch {
-    return false;
+    return fallback;
   }
 }
-function writeDoneOpen(open: boolean) {
+function writeOpen(title: string, open: boolean) {
   try {
-    localStorage.setItem(DONE_OPEN_KEY, open ? "1" : "0");
+    localStorage.setItem(openKey(title), open ? "1" : "0");
   } catch {
     /* ignore */
   }
 }
 
-function TripGroup({ title, trips, collapsible, stats }: { title: string; trips: TripIndexRow[]; collapsible?: boolean; stats?: RefObject<TravelStatsHandle | null> }) {
+function TripGroup({ title, trips, stats }: { title: string; trips: TripIndexRow[]; stats?: RefObject<TravelStatsHandle | null> }) {
   const { email } = useSession();
   const [pending, setPending] = useState<TripIndexRow | null>(null);
   // Finished trips fill the "Places you've been" list: deleting one asks what happens to those
   const added = pending ? (stats?.current?.added(pending.id) ?? null) : null;
   const remove = (t: TripIndexRow) => deleteTrip(t.id, { server: !t.shareToken && !t.owner, leave: t.owner && email ? email : undefined });
-  const [open, setOpen] = useState(() => !collapsible || readDoneOpen());
+  const [open, setOpen] = useState(() => readOpen(title));
   // Trips indexed before the list showed covers, countries etc.: read those fields from each trip once, after the list has drawn
   const missing = trips.filter((t) => t.ix !== INDEX_VERSION).map((t) => t.id).join(",");
   useEffect(() => {
@@ -194,7 +197,7 @@ function TripGroup({ title, trips, collapsible, stats }: { title: string; trips:
   const today = todayISO();
   const toggle = () =>
     setOpen((o) => {
-      writeDoneOpen(!o);
+      writeOpen(title, !o);
       return !o;
     });
   const pick = async (t: TripIndexRow, status: TripStatus) => {
@@ -209,18 +212,16 @@ function TripGroup({ title, trips, collapsible, stats }: { title: string; trips:
   };
   return (
     <section className="mb-10">
-      {collapsible ? (
+      <h2 className="mb-3">
         <button
           onClick={toggle}
           aria-expanded={open}
-          className="mb-3 flex items-center gap-1.5 text-xs font-semibold tracking-widest text-muted uppercase transition-colors hover:text-fg"
+          className="flex items-center gap-1.5 text-xs font-semibold tracking-widest text-muted uppercase transition-colors hover:text-fg"
         >
           {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
           {title} · {trips.length}
         </button>
-      ) : (
-        <h2 className="mb-3 text-xs font-semibold tracking-widest text-muted uppercase">{title}</h2>
-      )}
+      </h2>
       {open && (
       <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
         {trips.map((t) => (
