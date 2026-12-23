@@ -128,13 +128,15 @@ export interface GoogleSuggestion {
   secondary?: string;
   /** Straight-line metres from the search origin (only when one was sent). */
   distanceM?: number;
+  /** Google's types for it ("locality", "museum", "tourist_attraction"…). */
+  types?: string[];
 }
 
 let session: string | null = null;
 const newSession = () => (session = crypto.randomUUID());
 
 export async function autocomplete(input: string, near?: [number, number], signal?: AbortSignal, radiusM?: number): Promise<GoogleSuggestion[]> {
-  if (!GOOGLE_KEY || input.trim().length < 3) return [];
+  if (!GOOGLE_KEY || input.trim().length < 2) return [];
   if (!session) newSession();
   const body: Record<string, unknown> = { input, sessionToken: session, languageCode: "en" };
   // Bias radius follows the map view when searching near it (Google accepts 1 km to 50 km)
@@ -142,12 +144,12 @@ export async function autocomplete(input: string, near?: [number, number], signa
     body.locationBias = { circle: { center: { latitude: near[1], longitude: near[0] }, radius: Math.round(Math.min(50000, Math.max(1000, radiusM ?? 50000))) } };
     body.origin = { latitude: near[1], longitude: near[0] };
   }
-  type P = { placeId: string; structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } }; text?: { text: string }; distanceMeters?: number };
+  type P = { placeId: string; structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } }; text?: { text: string }; distanceMeters?: number; types?: string[] };
   type R = { suggestions?: { placePrediction?: P }[] };
   const json = await call<R>(
     `${API}/places:autocomplete`,
     { method: "POST", body: JSON.stringify(body), signal },
-    "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text,suggestions.placePrediction.distanceMeters",
+    "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text,suggestions.placePrediction.distanceMeters,suggestions.placePrediction.types",
   );
   return (json.suggestions ?? [])
     .map((s) => s.placePrediction)
@@ -158,7 +160,19 @@ export async function autocomplete(input: string, near?: [number, number], signa
       main: p.structuredFormat?.mainText?.text ?? p.text?.text ?? "",
       secondary: p.structuredFormat?.secondaryText?.text,
       distanceM: p.distanceMeters,
+      types: p.types,
     }));
+}
+
+/**
+ * Search boxes ask Google first and OpenStreetMap only when this comes back empty: no key, offline, an error, no
+ * answer in 4 seconds, or nothing found.
+ */
+export async function googleFirst(input: string, o: { near?: [number, number]; signal?: AbortSignal; radiusM?: number } = {}): Promise<GoogleSuggestion[]> {
+  if (!navigator.onLine) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<GoogleSuggestion[]>((resolve) => (timer = setTimeout(() => resolve([]), 4000)));
+  return Promise.race([autocomplete(input, o.near, o.signal, o.radiusM).catch(() => []), slow]).finally(() => clearTimeout(timer));
 }
 
 /** Google's own data for a picked suggestion (ends the autocomplete session). Saved on the stop. */

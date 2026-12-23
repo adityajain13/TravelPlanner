@@ -56,3 +56,12 @@ export function isSight(p: PlaceLike): boolean {
   }
   return !p.priced && !DROP_NAME.test(p.name) && !DROP_JA.test(p.name);
 }
+
+/** The same for a Google search suggestion, which carries a list of types ("museum", "tourist_attraction", "store"). */
+export function isGoogleSight(name: string, types: string[] = []): boolean {
+  const said = types.map((t) => t.replace(/_/g, " ")).filter((t) => t !== "point of interest" && t !== "establishment");
+  // A museum with a café is still a museum. "Tourist attraction" alone proves little: famous restaurants have it too
+  if (said.some((t) => t !== "tourist attraction" && KEEP_TYPE.test(t) && !DROP_TYPE.test(t))) return true;
+  if (said.some((t) => DROP_TYPE.test(t))) return false;
+  return said.includes("tourist attraction") || isSight({ name });
+}

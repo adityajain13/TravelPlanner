@@ -1,24 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, Globe2, Loader2, MapPin, Search, X } from "lucide-react";
 import { Modal } from "../Modal";
-import { hasCoords, resolveDestination, localDestinations, searchDestinations, type Destination } from "../../lib/destinations";
+import { hasCoords, resolveDestination, type Destination } from "../../lib/destinations";
 import { cityKey, countryKey, countryName, placeKey, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
-import { distanceKm, searchPlaces, type GeoHit } from "../../lib/geocode";
-import { isSight } from "../../lib/sights";
-import { nameMatch } from "../../lib/rankPlaces";
+import type { GeoHit } from "../../lib/geocode";
+import { isArea, noteFor, resultName, searchBeen, type Result } from "../../lib/beenSearch";
+import { suggestionPlace } from "../../lib/google";
 import { useListKeys } from "../../lib/useListKeys";
 import { reverse } from "../../lib/tripCities";
-
-/** Destination kinds that count as a country or a city (towns, villages and the like count as cities). */
-const AREA_KINDS = new Set(["country", "city", "town", "village", "locality", "district", "island", "municipality"]);
-
-/** City and country only. The state shows just when two results would otherwise look the same (two Springfields). */
-function noteFor(r: Result, all: Result[]): string {
-  if (r.type === "spot") return [r.h.city !== r.h.name && r.h.city, r.h.countryCode && countryName(r.h.countryCode)].filter(Boolean).join(", ") || "Place";
-  if (r.d.kind === "country") return "Country";
-  const twin = all.some((o) => o !== r && o.type === "dest" && o.d.name === r.d.name && o.d.countryCode === r.d.countryCode);
-  return (!twin && r.d.countryCode && countryName(r.d.countryCode)) || r.d.context || "City";
-}
 
 const CLOSED_KEY = "tp-been-closed";
 function readClosed(): string[] {
@@ -29,22 +18,6 @@ function readClosed(): string[] {
     return [];
   }
 }
-
-/** The same city found twice: same name and country, close together (Paris, Texas stays; so do two Springfields). */
-const sameArea = (a: Destination, b: Destination) =>
-  a.kind !== "country" &&
-  b.kind !== "country" &&
-  a.name.toLowerCase() === b.name.toLowerCase() &&
-  a.countryCode === b.countryCode &&
-  hasCoords(a) &&
-  hasCoords(b) &&
-  distanceKm([a.lng, a.lat], [b.lng, b.lat]) < 50;
-
-/** Never offered: states, provinces, counties and other regions. */
-const REGION_KINDS = new Set(["state", "province", "county", "region", "state_district"]);
-
-/** A search result: a city or country, or a single place (landmark, restaurant…). */
-type Result = { type: "dest"; d: Destination } | { type: "spot"; h: GeoHit };
 
 const newId = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 const byName = (a: PlaceEntry, b: PlaceEntry) => a.name.localeCompare(b.name);
@@ -76,12 +49,14 @@ export function PlacesBeen({
   const [results, setResults] = useState<Result[]>([]);
   const [status, setStatus] = useState<"idle" | "searching" | "done" | "none">("idle");
   const [picking, setPicking] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const body = useRef<HTMLDivElement>(null);
 
   // Debounced search, cancelling the previous request on each keystroke
   useEffect(() => {
     const term = q.trim();
+    if (term) setFailed(null);
     if (term.length < 2) {
       setResults([]);
       setStatus("idle");
@@ -90,42 +65,9 @@ export function PlacesBeen({
     const ac = new AbortController();
     setStatus("searching");
     const t = setTimeout(() => {
-      // Cities and countries from one search, single places from the other; either may fail on its own
-      Promise.all([
-        searchDestinations(term, ac.signal).catch(() => [] as Destination[]),
-        searchPlaces(term, { signal: ac.signal }).catch(() => [] as GeoHit[]),
-      ])
-        .then(([allDests, found]) => {
-          const dests = allDests.filter((d) => !REGION_KINDS.has(d.kind));
-          let spots = found.filter((h) => !REGION_KINDS.has(h.kind ?? "") && h.kind !== "country" && !h.shop && isSight({ name: h.name, type: h.category }));
+      searchBeen(term, ac.signal)
+        .then((r) => {
           if (ac.signal.aborted) return;
-          // Anything the city search finds that isn't a country or city-like area counts as a single place
-          // and a city the search lists several times (once per map outline) shows once
-          const areas = dests
-            .filter((d) => AREA_KINDS.has(d.kind))
-            .filter((d, i, all) => !all.slice(0, i).some((o) => sameArea(o, d)));
-          const asSpots: GeoHit[] = dests
-            .filter((d) => !AREA_KINDS.has(d.kind) && hasCoords(d))
-            .map((d) => ({ name: d.name, lat: d.lat!, lng: d.lng!, countryCode: d.countryCode, address: d.context }));
-          spots = [...asSpots, ...spots];
-          // Best match for what was typed first, whatever its size. Equally good: well-known cities and countries, then
-          // the general search's order, which puts the famous one first (Central Park the park before the small town)
-          const near = (h: GeoHit, d: Destination) => h.name.toLowerCase() === d.name.toLowerCase() && hasCoords(d) && distanceKm([h.lng, h.lat], [d.lng, d.lat]) < 50;
-          const known = new Set(localDestinations(term).map((d) => `${d.name}|${d.countryCode}`));
-          const fame = (i: number) => (i < 0 ? 3.5 : i);
-          const ranked = [
-            ...areas.map((d) => ({
-              r: { type: "dest", d } as Result,
-              score: nameMatch(term, d.name, `${d.context} ${d.countryCode ? countryName(d.countryCode) : ""}`),
-              order: d.kind === "country" || known.has(`${d.name}|${d.countryCode}`) ? -1 : fame(found.findIndex((h) => near(h, d))),
-            })),
-            ...spots
-              .filter((h) => !areas.some((d) => near(h, d)))
-              .map((h) => ({ r: { type: "spot", h } as Result, score: nameMatch(term, h.name, h.address), order: fame(found.indexOf(h)) })),
-          ].sort((x, y) => y.score - x.score || x.order - y.order);
-          // Once something matches every word, leave out what only matches some
-          const full = ranked.some((x) => x.score >= 3);
-          const r = ranked.filter((x) => !full || x.score >= 3).slice(0, 8).map((x) => x.r);
           setResults(r);
           setStatus(r.length ? "done" : "none");
         })
@@ -247,7 +189,24 @@ export function PlacesBeen({
     setPicking(false);
   }
 
-  const choose = (r: Result) => void (r.type === "dest" ? pick(r.d) : pickSpot(r.h));
+  /** A Google result: its pin, country and full name come from one more lookup. */
+  async function pickGoogle(r: Extract<Result, { type: "google" }>) {
+    if (r.kind === "country" && r.cc) return pick({ name: countryName(r.cc), context: "", kind: "country", countryCode: r.cc });
+    setPicking(true);
+    const g = await suggestionPlace(r.s.placeId).catch(() => null);
+    setPicking(false);
+    if (!g) {
+      setQ("");
+      setResults([]);
+      return setFailed(r.s.main);
+    }
+    const cc = g.countryCode ?? r.cc;
+    const name = g.name || r.s.main;
+    if (r.kind === "spot") return pickSpot({ name, lat: g.lat, lng: g.lng, countryCode: cc, address: g.address });
+    return pick({ name, context: "", kind: r.kind, countryCode: cc, lat: g.lat, lng: g.lng });
+  }
+
+  const choose = (r: Result) => void (r.type === "dest" ? pick(r.d) : r.type === "spot" ? pickSpot(r.h) : pickGoogle(r));
   // Results from before the last keystroke stay on screen while searching: don't let Enter pick from those
   const keys = useListKeys("places-been-results", results, choose, status === "done" && !picking);
 
@@ -297,7 +256,7 @@ export function PlacesBeen({
               {results.length > 0 && (
                 <ul {...keys.list} className="max-h-60 overflow-y-auto">
                   {results.map((r, i) => {
-                    const name = r.type === "dest" ? r.d.name : r.h.name;
+                    const name = resultName(r);
                     const note = noteFor(r, results);
                     return (
                       <li key={`${r.type}-${name}-${i}`} className="border-t border-line first:border-t-0">
@@ -309,7 +268,7 @@ export function PlacesBeen({
                           disabled={picking}
                           className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-[15px] disabled:opacity-60 ${i === keys.active ? "bg-accent/15" : ""}`}
                         >
-                          {r.type === "dest" ? <Globe2 className="size-4 shrink-0 text-muted" aria-hidden /> : <MapPin className="size-4 shrink-0 text-muted" aria-hidden />}
+                          {isArea(r) ? <Globe2 className="size-4 shrink-0 text-muted" aria-hidden /> : <MapPin className="size-4 shrink-0 text-muted" aria-hidden />}
                           <span className="min-w-0 truncate">{name}</span>
                           <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{note}</span>
                         </button>
@@ -318,8 +277,12 @@ export function PlacesBeen({
                   })}
                 </ul>
               )}
+              {results.length > 0 && (
+                <p className="border-t border-line px-4 py-1.5 text-[10px] text-muted">{results.some((r) => r.type === "google") ? "Places by Google" : "Search © OpenStreetMap contributors · Photon"}</p>
+              )}
             </div>
           )}
+          {failed && <p role="alert" className="mt-2 text-sm text-danger">Couldn't look up {failed}. Try again.</p>}
           {picking && (
             <p className="mt-2 flex items-center gap-2 text-sm text-muted">
               <Loader2 className="size-4 animate-spin" /> Adding…

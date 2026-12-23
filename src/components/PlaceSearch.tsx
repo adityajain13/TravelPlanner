@@ -3,7 +3,7 @@ import { Loader2, MapPin, Search, StickyNote } from "lucide-react";
 import { searchPlaces, type PlaceResult } from "../lib/photon";
 import { textScore } from "../lib/geocode";
 import { isMapsLink, placeFromSuggestion, placesFromLink } from "../lib/gmaps";
-import { autocomplete, GOOGLE_KEY, type GoogleSuggestion } from "../lib/google";
+import { googleFirst, type GoogleSuggestion } from "../lib/google";
 import { getMapView } from "../lib/mapView";
 import { distanceKm } from "../lib/geocode";
 
@@ -34,9 +34,6 @@ interface Props {
 
 type Row = { kind: "osm"; r: PlaceResult } | { kind: "google"; s: GoogleSuggestion } | { kind: "note" };
 
-// The same place from both sources: keep Google's (it brings details and photos)
-const fold = (t?: string) => (t ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const placeWords = (t?: string) => new Set(fold(t).split(" ").filter((w) => w.length >= 4));
 const rowCls = (on: boolean) => `flex w-full items-start gap-3 px-3 py-2 text-left ${on ? "bg-surface-2" : ""}`;
 
 interface SearchKeyContext {
@@ -57,31 +54,19 @@ function handleSearchKey(e: React.KeyboardEvent, { rows, active, setActive, choo
   else if (e.key === "Escape") (setOpen(false), onCancel?.());
 }
 
-/** One list ranked by how well each name matches what was typed, wherever it came from: a
- * Google suggestion named exactly "Drum Tao Theater Kyoto" beats OSM's "Sugi Drug". Loose OSM
- * matches are dropped when Google has a good one. */
+/** Google's suggestions in Google's order, or OpenStreetMap's ranked by how well the name matches what was typed. */
 function buildRows(term: string, results: PlaceResult[], google: GoogleSuggestion[], isLink: boolean): Row[] {
-  const scored = [
-    ...results.map((r) => ({ row: { kind: "osm" as const, r }, score: textScore(term, r) })),
-    ...google.map((g) => ({ row: { kind: "google" as const, s: g }, score: textScore(term, { name: g.main, address: g.secondary }) + 0.02 })),
-  ];
-  const bestGoogle = Math.max(-1, ...scored.filter((x) => x.row.kind === "google").map((x) => x.score));
-  const dupOfGoogle = (r: PlaceResult) =>
-    google.some((g) => {
-      if (fold(g.main) !== fold(r.name)) return false;
-      const gw = placeWords(g.secondary);
-      return [...placeWords(r.address)].some((w) => gw.has(w));
-    });
-  const ranked = scored
-    .filter((x) => !(x.row.kind === "osm" && ((bestGoogle >= 0.75 && x.score < 0.5) || dupOfGoogle(x.row.r))))
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.row as Row);
-  return [...ranked, ...(isLink ? [] : [{ kind: "note" as const }])];
+  const rows: Row[] = google.length
+    ? google.map((s) => ({ kind: "google", s }))
+    : results
+        .map((r) => ({ r, score: textScore(term, r) }))
+        .sort((a, b) => b.score - a.score)
+        .map(({ r }) => ({ kind: "osm", r }));
+  return [...rows, ...(isLink ? [] : [{ kind: "note" as const }])];
 }
 
 /**
- * "Add a place": OpenStreetMap results (nearby and worldwide, ranked by name match), Google
- * suggestions for what OSM doesn't know, a pasted Google Maps link, or the text as a note.
+ * "Add a place": Google's suggestions (OpenStreetMap's when Google fails or finds nothing), a pasted Google Maps link, or the text as a note.
  */
 export function PlaceSearch({ near, countryCode, onPick, onNote, autoFocus, onCancel, placeholder, initialQuery }: Props) {
   const [q, setQ] = useState(initialQuery ?? "");
@@ -119,14 +104,15 @@ export function PlaceSearch({ near, countryCode, onPick, onNote, autoFocus, onCa
           if (!ctrl.signal.aborted) setError((e as Error).message);
         }
       } else {
-        const [osm, g] = await Promise.allSettled([
-          searchPlaces(term, centre, ctrl.signal, countryCode, mv ? { zoom: mv.zoom, scaleKm: Math.max(1, mv.radiusKm) } : undefined),
-          autocomplete(term, centre, ctrl.signal, mv ? mv.radiusKm * 1000 * 1.5 : undefined),
-        ]);
+        const g = await googleFirst(term, { near: centre, signal: ctrl.signal, radiusM: mv ? mv.radiusKm * 1000 * 1.5 : undefined });
         if (ctrl.signal.aborted) return;
-        setResults(osm.status === "fulfilled" ? osm.value.slice(0, 6) : []);
-        setGoogle(g.status === "fulfilled" ? g.value : []);
-        if (osm.status === "rejected" && g.status !== "fulfilled") setError(navigator.onLine ? "Search failed" : "Offline — save it as a note instead");
+        const osm = g.length
+          ? []
+          : await searchPlaces(term, centre, ctrl.signal, countryCode, mv ? { zoom: mv.zoom, scaleKm: Math.max(1, mv.radiusKm) } : undefined).catch(() => null);
+        if (ctrl.signal.aborted) return;
+        setResults(osm?.slice(0, 6) ?? []);
+        setGoogle(g);
+        if (!osm) setError(navigator.onLine ? "Search failed" : "Offline — save it as a note instead");
       }
       setActive(0);
       if (!ctrl.signal.aborted) setLoading(false);
@@ -229,7 +215,7 @@ function SuggestionMenu({
       {error && <li className="px-3 py-2 text-xs text-muted">{error}</li>}
       {!isLink && <NoteRow q={q} on={active === rows.length - 1} onNote={onNote} onHover={() => onHover(rows.length - 1)} />}
       <li className="px-3 pt-1 pb-1.5 text-[10px] text-muted/70">
-        {origin.viaMap && "Nearest to the map view · "}Search © OpenStreetMap contributors · Photon{GOOGLE_KEY && googleCount > 0 ? " · Places by Google" : ""}
+        {origin.viaMap && "Nearest to the map view · "}{googleCount > 0 ? "Places by Google" : "Search © OpenStreetMap contributors · Photon"}
       </li>
     </ul>
   );

@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Loader2, MapPin, MapPinOff } from "lucide-react";
 import { searchPlaces, type PlaceResult } from "../lib/photon";
-import { autocomplete, type GoogleSuggestion } from "../lib/google";
+import { googleFirst, type GoogleSuggestion } from "../lib/google";
 import { placeFromSuggestion } from "../lib/gmaps";
 import { useListKeys } from "../lib/useListKeys";
 
@@ -71,7 +71,7 @@ export function AddressSearch({
   );
 }
 
-/** Debounced place search (OSM + Google) for what was typed; only runs once the user has typed. */
+/** Debounced place search (Google, or OpenStreetMap when Google fails or finds nothing) for what was typed; only runs once the user has typed. */
 function useAddressResults(value: string | undefined, typed: boolean, near: [number, number] | undefined) {
   const [osm, setOsm] = useState<PlaceResult[]>([]);
   const [google, setGoogle] = useState<GoogleSuggestion[]>([]);
@@ -83,10 +83,12 @@ function useAddressResults(value: string | undefined, typed: boolean, near: [num
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       setLoading(true);
-      const [a, g] = await Promise.allSettled([searchPlaces(q, near, ctrl.signal), autocomplete(q, near, ctrl.signal)]);
+      const g = await googleFirst(q, { near, signal: ctrl.signal });
       if (ctrl.signal.aborted) return;
-      setOsm(a.status === "fulfilled" ? a.value.slice(0, 5) : []);
-      setGoogle(g.status === "fulfilled" ? g.value : []);
+      const a = g.length ? [] : await searchPlaces(q, near, ctrl.signal).catch(() => []);
+      if (ctrl.signal.aborted) return;
+      setOsm(a.slice(0, 5));
+      setGoogle(g);
       setLoading(false);
     }, 300);
     return () => (clearTimeout(t), ctrl.abort());
@@ -95,7 +97,7 @@ function useAddressResults(value: string | undefined, typed: boolean, near: [num
   return { osm, google, loading, setLoading };
 }
 
-/** The dropdown of suggestions: OSM places first, then Google's. */
+/** The dropdown of suggestions: Google's, or OpenStreetMap's when Google had none. */
 function ResultsList({
   osm,
   google,
