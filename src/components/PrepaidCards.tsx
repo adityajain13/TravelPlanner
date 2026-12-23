@@ -12,6 +12,7 @@ import { DateField } from "./DatePicker";
 import { CountUp, SaveLabel, shake, useSaveState, WhyButton } from "./motion";
 import { Chips, PeopleChips, type ChipOption } from "./Pickers";
 import { EmptyState } from "./EmptyState";
+import { FoldHeading, useFolded } from "./Fold";
 
 const pill = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold ${on ? "bg-accent text-on-accent" : "bg-surface-2 text-muted hover:text-fg"}`;
 const FIELD = "min-w-0 rounded-xl border border-line bg-bg px-3 py-2 text-[15px] outline-none focus:border-accent";
@@ -44,6 +45,7 @@ function AnimatedList({ className, children, ...rest }: HTMLAttributes<HTMLUList
 /** Budget → Prepaid cards: each card's balance, its top-ups and spending, and the top-up / set-balance actions. */
 export function PrepaidCards({ doc, state, readOnly, convert }: { doc: Y.Doc; state: TripState; readOnly: boolean; convert: (a: number, c: string) => number | null }) {
   const [adding, setAdding] = useState(false);
+  const [folded, toggle] = useFolded("prepaid");
   const tripCur = state.meta.currency ?? "CAD";
   const cards = walletSummary(state, convert);
   if (readOnly && cards.length === 0) return null;
@@ -55,10 +57,16 @@ export function PrepaidCards({ doc, state, readOnly, convert }: { doc: Y.Doc; st
   return (
     <section>
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="flex items-center gap-2 font-display text-lg">
-          <WalletCards className="size-4 text-muted" /> Prepaid cards
-        </h3>
-        {!readOnly && cards.length > 0 && !adding && addButton}
+        {cards.length > 0 ? (
+          <h3>
+            <FoldHeading title="Prepaid cards" count={cards.length} folded={folded} onToggle={toggle} />
+          </h3>
+        ) : (
+          <h3 className="flex items-center gap-2 font-display text-lg">
+            <WalletCards className="size-4 text-muted" /> Prepaid cards
+          </h3>
+        )}
+        {!readOnly && cards.length > 0 && !folded && !adding && addButton}
       </div>
       {cards.length === 0 && !adding && (
         <div className="rounded-xl border border-dashed border-line p-4">
@@ -66,8 +74,8 @@ export function PrepaidCards({ doc, state, readOnly, convert }: { doc: Y.Doc; st
           <div className="flex justify-center">{addButton}</div>
         </div>
       )}
-      {adding && <AddCardForm doc={doc} state={state} onDone={() => setAdding(false)} />}
-      {cards.length > 0 && (
+      {adding && !(folded && cards.length > 0) && <AddCardForm doc={doc} state={state} onDone={() => setAdding(false)} />}
+      {cards.length > 0 && !folded && (
         <AnimatedList className="space-y-2">
           {cards.map((c) => (
             <li key={c.id}>

@@ -228,16 +228,20 @@ export function render(snap: Snapshot, role: string): string {
     }
     lines.push("");
   }
+  const cards = cardsOf(meta);
+  if (cards.length) {
+    lines.push("## Prepaid cards");
+    for (const c of cards) lines.push(`- ${c.name} (${c.owner}'s, ${c.currency})  {id: ${c.id}}`);
+    lines.push("");
+  }
   // Payments between travelers (kind "payment") are settle-up, not spending: left out of the list
   const spending = snap.expenses.filter((e) => e.kind !== "payment");
   if (spending.length) {
     lines.push(`## Expenses (trip currency ${meta.currency ?? "CAD"}${meta.budget ? `, budget ${meta.budget}` : ""})`);
-    // Prepaid cards by id; expenses from before cards had ids hold the card's name
-    const cards = ((meta as { wallets?: { id?: string; name: string }[] }).wallets ?? []) as { id?: string; name: string }[];
     for (const e of spending) {
       // What the credit card was really billed, when it was saved (the amount itself is what the receipt says)
       const billed = typeof e.charged === "number" ? ` (card charged ${e.charged} ${e.chargedCurrency ?? meta.currency ?? "CAD"})` : "";
-      const card = e.wallet ? ` ${e.walletKind === "topup" ? "loaded onto" : "with prepaid"} ${cards.find((w) => w.id === e.wallet)?.name ?? e.wallet}` : "";
+      const card = e.wallet ? ` ${e.walletKind === "topup" ? "loaded onto" : "with prepaid"} ${cardLabel(cardFor(cards, String(e.wallet)), String(e.wallet))}` : "";
       lines.push(`- ${e.date ?? ""} ${e.title}: ${e.amount} ${e.currency}${billed} [${e.category}]${e.kind === "receipt" ? " receipt" : ""}${e.paidBy ? ` paid by ${e.paidBy}` : ""}${card}  {id: ${e.id}}`);
     }
     lines.push("");
@@ -249,6 +253,16 @@ export function render(snap: Snapshot, role: string): string {
   return lines.join("\n");
 }
 
+/* Prepaid cards, read the way the app does (walletsOf and walletFor in src/lib/trips.ts): a card saved before ids is `w:name`. */
+type StoredCard = { id?: string; name: string; owner: string; currency: string };
+type Card = StoredCard & { id: string };
+const cardsOf = (meta: unknown): Card[] => ((meta as { wallets?: StoredCard[] }).wallets ?? []).map((w) => ({ ...w, id: w.id || `w:${w.name}` }));
+function cardFor(cards: Card[], ref: string): Card | undefined {
+  const named = cards.filter((c) => c.name === ref);
+  return cards.find((c) => c.id === ref) ?? named.find((c) => c.id.startsWith("w:")) ?? named[0];
+}
+const cardLabel = (c: Card | undefined, ref: string) => (c ? `${c.name} (${c.owner}'s)` : ref);
+
 export type Op =
   | { type: "add"; section: string; item: ItemInput; position?: number }
   | { type: "update"; id: string; patch: Record<string, unknown> }
@@ -257,6 +271,8 @@ export type Op =
   | { type: "meta"; patch: Partial<Meta> }
   | { type: "addMany"; items: { section: string; item: ItemInput }[] }
   | { type: "updateMany"; updates: { id: string; patch: Record<string, unknown> }[] }
+  | { type: "removeExpenses"; ids: string[] }
+  | { type: "removeCard"; id: string }
   | { type: "addRecords"; map: "reservations" | "expenses"; records: Omit<Rec, "id">[] };
 
 /** Apply one op; returns the affected item (or null for meta/remove). */
@@ -278,6 +294,27 @@ export function applyOp(doc: Y.Doc, op: Op): Item | null {
         for (const [k, v] of Object.entries({ ...r, createdAt: Date.now() } as Record<string, unknown>)) if (v !== undefined && v !== null && v !== "") m.set(k, v);
         map.set(nanoid(10), m);
       }
+      break;
+    }
+    case "removeExpenses": {
+      const map = doc.getMap<Y.Map<unknown>>("expenses");
+      // All or nothing: a wrong id means the caller's list is out of date
+      const missing = op.ids.filter((x) => !map.has(x));
+      if (missing.length) throw new Error(`No expense with id ${missing.join(", ")}. Nothing was removed. Call get_trip to see current ids.`);
+      for (const x of op.ids) map.delete(x);
+      break;
+    }
+    case "removeCard": {
+      const cards = cardsOf(snap.meta);
+      const at = cards.findIndex((c) => c.id === op.id);
+      if (at < 0) throw new Error(`No prepaid card with id "${op.id}". Call get_trip to see the cards.`);
+      const using = snap.expenses.filter((e) => typeof e.wallet === "string" && cardFor(cards, e.wallet)?.id === op.id);
+      if (using.length) throw new Error(`${using.length} expense${using.length > 1 ? "s" : ""} or top-ups still use this card. Remove those first: ${using.map((e) => e.id).join(", ")}`);
+      // A stop's or booking's cost can be paid with the card too
+      const costs = (["items", "reservations"] as const).flatMap((k) => recs(doc, k)).filter((r) => typeof r.costWallet === "string" && cardFor(cards, r.costWallet)?.id === op.id);
+      if (costs.length) throw new Error(`The cost of ${costs.map((r) => `"${r.name ?? r.title}" (${r.id})`).join(", ")} is paid with this card. Change that first.`);
+      const stored = (doc.getMap("meta").get("wallets") as StoredCard[] | undefined) ?? [];
+      doc.getMap("meta").set("wallets", stored.filter((_, i) => i !== at));
       break;
     }
     case "addMany": {

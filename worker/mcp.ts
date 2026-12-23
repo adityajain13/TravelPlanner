@@ -238,6 +238,24 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: "remove_expenses",
+    title: "Remove expenses",
+    description: "Deletes expenses, receipts or prepaid card top-ups from the Budget, by the ids get_trip lists. All or nothing. Needs an edit link.",
+    inputSchema: {
+      type: "object",
+      properties: { ...linkProp, expense_ids: { type: "array", minItems: 1, maxItems: 100, items: { type: "string" } } },
+      required: ["trip_link", "expense_ids"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "remove_prepaid_card",
+    title: "Remove prepaid card",
+    description: "Deletes a prepaid card (Suica, cash…) from the trip, by the id get_trip lists. Refused while any expense or top-up still uses it. Needs an edit link.",
+    inputSchema: { type: "object", properties: { ...linkProp, card_id: { type: "string" } }, required: ["trip_link", "card_id"] },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  {
     name: "update_trip",
     title: "Edit trip details",
     description: "Renames the trip or changes its dates. Shortening dates moves that day's items to 'Outside trip dates'; they are not deleted. Needs an edit link.",
@@ -581,6 +599,20 @@ async function toolRemoveItem(env: Env, a: Args): Promise<string> {
   return mutate(env, a, { type: "remove", id: str(a, "item_id", true)! }, "Removed the item");
 }
 
+async function toolRemoveExpenses(env: Env, a: Args): Promise<string> {
+  const ids = a.expense_ids;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 100 || ids.some((x) => typeof x !== "string" || !x)) throw new ToolError('"expense_ids" must be 1 to 100 expense ids.');
+  const { room } = await access(env, a, "edit");
+  const unique = [...new Set(ids as string[])];
+  const r = await room.mutate({ type: "removeExpenses", ids: unique });
+  if (!r.ok) throw new ToolError(r.error);
+  return `Removed ${unique.length} expense${unique.length > 1 ? "s" : ""}.`;
+}
+
+async function toolRemoveCard(env: Env, a: Args): Promise<string> {
+  return mutate(env, a, { type: "removeCard", id: str(a, "card_id", true)! }, "Removed the prepaid card");
+}
+
 async function toolUpdateTrip(env: Env, a: Args): Promise<string> {
   return mutate(
     env,
@@ -605,6 +637,8 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ["update_item", toolUpdateItem],
   ["move_item", toolMoveItem],
   ["remove_item", toolRemoveItem],
+  ["remove_expenses", toolRemoveExpenses],
+  ["remove_prepaid_card", toolRemoveCard],
   ["update_trip", toolUpdateTrip],
 ]);
 

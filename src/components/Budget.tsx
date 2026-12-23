@@ -14,6 +14,7 @@ import { ME, removeExpense, renameTraveler, saveExpense, saveReservation, update
 import { formatMoney, useConverter } from "../lib/fx";
 import { API } from "../lib/api";
 import { budgetLines, CATEGORY_LABEL, ledgerBetween, paymentsOf, settleUp, totals, travelersOf, walletRates, type Line, type Payment } from "../lib/budget";
+import { FoldHeading, useFolded } from "./Fold";
 import { PrepaidCards, WalletChips } from "./PrepaidCards";
 import { daysBetween, formatShort, todayISO } from "../lib/dates";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
@@ -579,40 +580,8 @@ function TransferLedger({ from, to, amount, lines, currency, payments }: { from:
 }
 
 /** Receipts (meals, convenience stores…) are listed on their own, apart from the bigger costs. */
-/** A Budget section heading that folds its list away; remembered on this device. */
-function useFolded(name: string): [boolean, () => void] {
-  const key = `tp-budget-${name}-folded`;
-  const [folded, setFolded] = useState(() => {
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const toggle = () =>
-    setFolded((f) => {
-      try {
-        localStorage.setItem(key, f ? "0" : "1");
-      } catch {
-        /* no storage */
-      }
-      return !f;
-    });
-  return [folded, toggle];
-}
-
 /** An open section's header row sticks under the tab bar while its list scrolls by. */
 const stickyRow = (folded: boolean) => (folded ? "mb-2 flex items-center justify-between" : "sticky top-[calc(var(--tabs-h,0px)-1px)] z-20 -mx-5 mb-2 flex items-center justify-between bg-bg px-5 py-2");
-
-function FoldHeading({ title, count, folded, onToggle }: { title: string; count: number; folded: boolean; onToggle: () => void }) {
-  return (
-    <button onClick={onToggle} aria-expanded={!folded} className="flex items-center gap-1.5 font-display text-lg hover:text-accent">
-      <ChevronDown className={`size-4 text-muted transition-transform ${folded ? "-rotate-90" : ""}`} />
-      {title}
-      {count > 0 && <span className="font-sans text-[13px] font-semibold text-muted">· {count}</span>}
-    </button>
-  );
-}
 
 function ReceiptsSection({ doc, state, readOnly, lines, travelers, currency }: { doc: Y.Doc; state: TripState; readOnly: boolean; lines: Line[]; travelers: string[]; currency: string }) {
   const [receipt, setReceipt] = useState<{ file?: File; expense?: Expense } | null>(null);
