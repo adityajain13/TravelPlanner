@@ -63,6 +63,15 @@
   }
 }
 
+/* Trips page with every section folded: the page is mostly map, so the filled shapes on it turn see-through and the
+   coastlines run on behind them. Only fills change; text and icons keep their full contrast. */
+.see-through {
+  transition: background-color 0.3s ease;
+}
+.world-bg:has([data-fold]):not(:has([data-fold="open"])) .see-through {
+  background-color: color-mix(in srgb, var(--fill) var(--see, 45%), transparent);
+}
+
 /* Passport stamp on finished trips: inked and speckled */
 .stamp {
   color: var(--ink);

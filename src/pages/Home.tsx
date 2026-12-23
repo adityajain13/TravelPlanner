@@ -132,7 +132,7 @@ export function Home() {
           </button>
           <button
             onClick={() => setCreating(true)}
-            className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-on-accent"
+            className="see-through flex shrink-0 items-center gap-1.5 rounded-full bg-accent [--fill:var(--accent)] [--see:90%] px-4 py-2 text-sm font-semibold text-on-accent"
           >
             <Plus className="size-4" /> New trip
           </button>
@@ -211,7 +211,7 @@ function TripGroup({ title, trips, stats }: { title: string; trips: TripIndexRow
     }
   };
   return (
-    <section className="mb-10">
+    <section className="mb-10" data-fold={open ? "open" : "closed"}>
       <h2 className="mb-3">
         <button
           onClick={toggle}

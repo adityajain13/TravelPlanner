@@ -192,7 +192,7 @@ export function TravelStats({ trips, today, ref }: { trips: TripIndexRow[]; toda
   return (
     <>
       <CityDots cities={cities} />
-      <section aria-label="Travel stats" className="mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface">
+      <section aria-label="Travel stats" className="see-through mb-10 grid grid-cols-4 overflow-hidden rounded-2xl border border-line bg-surface [--fill:var(--surface)]">
         {cells.map((c) => {
           const inner = (
             <>
