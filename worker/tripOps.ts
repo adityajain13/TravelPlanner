@@ -232,7 +232,14 @@ export function render(snap: Snapshot, role: string): string {
   const spending = snap.expenses.filter((e) => e.kind !== "payment");
   if (spending.length) {
     lines.push(`## Expenses (trip currency ${meta.currency ?? "CAD"}${meta.budget ? `, budget ${meta.budget}` : ""})`);
-    for (const e of spending) lines.push(`- ${e.date ?? ""} ${e.title}: ${e.amount} ${e.currency} [${e.category}]${e.paidBy ? ` paid by ${e.paidBy}` : ""}  {id: ${e.id}}`);
+    // Prepaid cards by id; expenses from before cards had ids hold the card's name
+    const cards = ((meta as { wallets?: { id?: string; name: string }[] }).wallets ?? []) as { id?: string; name: string }[];
+    for (const e of spending) {
+      // What the credit card was really billed, when it was saved (the amount itself is what the receipt says)
+      const billed = typeof e.charged === "number" ? ` (card charged ${e.charged} ${e.chargedCurrency ?? meta.currency ?? "CAD"})` : "";
+      const card = e.wallet ? ` ${e.walletKind === "topup" ? "loaded onto" : "with prepaid"} ${cards.find((w) => w.id === e.wallet)?.name ?? e.wallet}` : "";
+      lines.push(`- ${e.date ?? ""} ${e.title}: ${e.amount} ${e.currency}${billed} [${e.category}]${e.kind === "receipt" ? " receipt" : ""}${e.paidBy ? ` paid by ${e.paidBy}` : ""}${card}  {id: ${e.id}}`);
+    }
     lines.push("");
   }
   if (snap.outsideDates.length) {
