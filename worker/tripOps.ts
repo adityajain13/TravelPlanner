@@ -256,7 +256,7 @@ export function render(snap: Snapshot, role: string): string {
 /* Prepaid cards, read the way the app does (walletsOf and walletFor in src/lib/trips.ts): a card saved before ids is `w:name`. */
 type StoredCard = { id?: string; name: string; owner: string; currency: string };
 type Card = StoredCard & { id: string };
-const cardsOf = (meta: unknown): Card[] => ((meta as { wallets?: StoredCard[] }).wallets ?? []).map((w) => ({ ...w, id: w.id || `w:${w.name}` }));
+export const cardsOf = (meta: unknown): Card[] => ((meta as { wallets?: StoredCard[] }).wallets ?? []).map((w) => ({ ...w, id: w.id || `w:${w.name}` }));
 function cardFor(cards: Card[], ref: string): Card | undefined {
   const named = cards.filter((c) => c.name === ref);
   return cards.find((c) => c.id === ref) ?? named.find((c) => c.id.startsWith("w:")) ?? named[0];

@@ -1,7 +1,7 @@
 import { verifyShareToken, type Role } from "./trips";
 import { DETAILS_SCHEMA, formatBookingNotes } from "./bookingNotes";
 import { Budget, countryAt, GENERIC_PLACE, geocode, OUT_OF_BUDGET, search, type Hit } from "./geocode";
-import { EXPENSE_CATEGORIES, render, RES_TYPES, type Item, type ItemInput, type Op, type Rec } from "./tripOps";
+import { cardsOf, EXPENSE_CATEGORIES, render, RES_TYPES, type Item, type ItemInput, type Op, type Rec } from "./tripOps";
 import { json, type Env } from "./util";
 
 /*
@@ -233,7 +233,7 @@ const TOOLS = [
   {
     name: "remove_item",
     title: "Remove item",
-    description: "Deletes an item from the trip. Needs an edit link.",
+    description: "Deletes an item from the trip, or an expense or prepaid card, by the id get_trip lists. Several expenses: their ids separated by commas (all or nothing). A card still in use is refused. Needs an edit link.",
     inputSchema: { type: "object", properties: { ...linkProp, item_id: { type: "string" } }, required: ["trip_link", "item_id"] },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
@@ -596,7 +596,12 @@ async function toolMoveItem(env: Env, a: Args): Promise<string> {
 }
 
 async function toolRemoveItem(env: Env, a: Args): Promise<string> {
-  return mutate(env, a, { type: "remove", id: str(a, "item_id", true)! }, "Removed the item");
+  const ids = str(a, "item_id", true)!.split(",").map((x) => x.trim()).filter(Boolean);
+  const { room } = await access(env, a, "edit");
+  const snap = await room.read();
+  if (ids.length > 1 || snap.expenses.some((e) => e.id === ids[0])) return toolRemoveExpenses(env, { ...a, expense_ids: ids });
+  if (cardsOf(snap.meta).some((c) => c.id === ids[0])) return toolRemoveCard(env, { ...a, card_id: ids[0] });
+  return mutate(env, a, { type: "remove", id: ids[0] }, "Removed the item");
 }
 
 async function toolRemoveExpenses(env: Env, a: Args): Promise<string> {
