@@ -381,11 +381,18 @@ function indexExtras(m: Partial<TripMeta>) {
   };
 }
 
-/** Trip list: fill in index fields for trips indexed before those fields existed (touches nothing else, not updatedAt). */
-export async function backfillIndex(id: string) {
+/**
+ * Trip list: fill in index fields for trips indexed before those fields existed (touches nothing else, not updatedAt).
+ * False when this device only knows the trip from the server's list: its contents haven't been downloaded, so there is
+ * nothing to read yet (see fillIndex in sync.ts).
+ */
+export async function backfillIndex(id: string): Promise<boolean> {
   const { doc, ready } = openTrip(id);
   await ready;
-  await db.trips.update(id, indexExtras(doc.getMap("meta").toJSON() as Partial<TripMeta>));
+  const meta = doc.getMap("meta").toJSON() as Partial<TripMeta>;
+  if (!meta.title) return false;
+  await db.trips.update(id, indexExtras(meta));
+  return true;
 }
 
 const readOnly = new WeakSet<Y.Doc>();

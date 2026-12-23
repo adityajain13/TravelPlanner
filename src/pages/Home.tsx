@@ -6,12 +6,12 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { CalendarDays, ChevronDown, ChevronRight, DoorOpen, FileUp, LogOut, MapPin, Plus, Trash2, Users, X } from "lucide-react";
 import { askConfirm, ConfirmDialog } from "../components/ConfirmDialog";
 import { useSession } from "../lib/api";
-import { pushTrip, reconcileTrips } from "../lib/sync";
+import { fillIndex, pushTrip, reconcileTrips } from "../lib/sync";
 import { fetchInbox, type InboxItem } from "../lib/inbox";
 import { UnmatchedInbox } from "../components/UnmatchedInbox";
 import { db, INDEX_VERSION, type TripIndexRow } from "../lib/db";
 import { formatRange, todayISO } from "../lib/dates";
-import { backfillIndex, deleteTrip, openTrip, updateMeta } from "../lib/trips";
+import { deleteTrip, openTrip, updateMeta } from "../lib/trips";
 import { statusOf, type TripStatus } from "../lib/tripStatus";
 import { StatusMenu } from "../components/StatusMenu";
 import { useTheme } from "../lib/theme";
@@ -186,9 +186,10 @@ function TripGroup({ title, trips, collapsible, stats }: { title: string; trips:
   const missing = trips.filter((t) => t.ix !== INDEX_VERSION).map((t) => t.id).join(",");
   useEffect(() => {
     if (!missing) return;
-    const h = setTimeout(() => missing.split(",").forEach((id) => void backfillIndex(id).catch(() => undefined)), 300);
+    const h = setTimeout(() => missing.split(",").forEach((id) => void fillIndex(id, !!email || !!trips.find((t) => t.id === id)?.shareToken).catch(() => undefined)), 300);
     return () => clearTimeout(h);
-  }, [missing]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [missing, email]);
   if (trips.length === 0) return null;
   const today = todayISO();
   const toggle = () =>

@@ -3,7 +3,7 @@ import type * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
 import { db } from "./db";
 import { api, type ServerTrip } from "./api";
-import { openTrip } from "./trips";
+import { backfillIndex, openTrip } from "./trips";
 
 /*
  * Live sync: the trip's local Y.Doc (already persisted offline) is attached to its Durable
@@ -102,4 +102,12 @@ export async function pushTrip(id: string): Promise<void> {
     p.on("sync", (s: boolean) => s && setTimeout(done, 300));
     setTimeout(done, 8000);
   });
+}
+
+/**
+ * Trip list: cover, country etc. of one trip. On a new device the trip isn't here yet, so it is downloaded first;
+ * openTrip's observer then fills the row (and the trip opens offline from now on).
+ */
+export async function fillIndex(id: string, canSync: boolean): Promise<void> {
+  if (!(await backfillIndex(id)) && canSync && navigator.onLine) await pushTrip(id);
 }

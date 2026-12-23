@@ -32,7 +32,7 @@ export interface TripIndexRow {
 }
 
 /** Bump when TripIndexRow gains fields mirrored from the trip doc, so the trips page re-reads old rows once. */
-export const INDEX_VERSION = 2;
+export const INDEX_VERSION = 3;
 
 export interface RegionRow {
   tripId: string;
