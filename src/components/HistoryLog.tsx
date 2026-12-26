@@ -5,8 +5,6 @@ import { changedSince, describeChange, historyArray, type HistoryChange, type Hi
 import { isDraftSection, revertHistory, type TripState } from "../lib/trips";
 import { daysBetween, formatShort } from "../lib/dates";
 import { askConfirm } from "./ConfirmDialog";
-import { Modal } from "./Modal";
-import { Chips } from "./Pickers";
 
 type Filter = "all" | "me" | "claude" | "email";
 const FILTERS: [Filter, string][] = [
@@ -19,7 +17,7 @@ const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "sh
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** Edit history of the trip: who changed what, when, and a way to put any change back. */
-export function HistoryDialog({ doc, state, readOnly, myEmail, onClose, onTimeLapse }: { doc: Y.Doc; state: TripState; readOnly: boolean; myEmail?: string; onClose: () => void; /** Switch to the before-vs-now time-lapse (when a "before" plan is saved). */ onTimeLapse?: () => void }) {
+export function HistoryLog({ doc, state, readOnly, myEmail }: { doc: Y.Doc; state: TripState; readOnly: boolean; myEmail?: string }) {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -37,19 +35,16 @@ export function HistoryDialog({ doc, state, readOnly, myEmail, onClose, onTimeLa
   const bulk = (filter === "claude" || filter === "email") && open.length >= 2;
 
   return (
-    <Modal onClose={onClose} title="History" size="lg" scroll={false}>
-        {onTimeLapse && <ChangesViews view="log" onLog={() => undefined} onTimeLapse={onTimeLapse} className="mb-3" />}
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <FilterChips value={filter} onPick={setFilter} />
-          {bulk && <RevertAll doc={doc} list={open} />}
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {groups.length === 0 && <p className="py-8 text-center text-[14px] text-muted">No changes recorded yet. Changes made from now on show up here.</p>}
-          {groups.map((g) => (
-            <DayGroup key={g.key} label={g.label} entries={g.entries} state={state} doc={doc} readOnly={readOnly} myEmail={myEmail} />
-          ))}
-        </div>
-    </Modal>
+    <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <FilterChips value={filter} onPick={setFilter} />
+        {bulk && <RevertAll doc={doc} list={open} />}
+      </div>
+      {groups.length === 0 && <p className="py-8 text-center text-[14px] text-muted">No changes recorded yet. Changes made from now on show up here.</p>}
+      {groups.map((g) => (
+        <DayGroup key={g.key} label={g.label} entries={g.entries} state={state} doc={doc} readOnly={readOnly} myEmail={myEmail} />
+      ))}
+    </div>
   );
 }
 
@@ -80,7 +75,7 @@ function RevertAll({ doc, list }: { doc: Y.Doc; list: HistoryEntry[] }) {
 function DayGroup({ label, entries, state, doc, readOnly, myEmail }: { label: string; entries: HistoryEntry[]; state: TripState; doc: Y.Doc; readOnly: boolean; myEmail?: string }) {
   return (
     <section className="mb-2">
-      <h3 className="sticky top-0 bg-surface py-1.5 text-[12px] font-semibold tracking-wide text-muted uppercase">{label}</h3>
+      <h3 className="sticky top-0 bg-bg py-1.5 text-[12px] font-semibold tracking-wide text-muted uppercase">{label}</h3>
       <ul className="divide-y divide-line">
         {entries.map((e) => (
           <EntryRow key={e.id} e={e} state={state} doc={doc} readOnly={readOnly} myEmail={myEmail} />
@@ -192,21 +187,4 @@ function headline(c: HistoryChange, state: TripState): string {
   if (v.verb === "moved") return `Moved ${v.name} to ${sectionLabel(v.toSection!, state)}`;
   const what = c.map === "meta" ? "trip" : v.name;
   return v.fields.length ? `Changed ${what} · ${v.fields.join(", ")}` : `Changed ${what}`;
-}
-
-/** The two views of how a trip changed: every edit, or the plan before vs now played back. */
-export function ChangesViews({ view, onLog, onTimeLapse, className = "" }: { view: "log" | "lapse"; onLog: () => void; onTimeLapse: () => void; className?: string }) {
-  return (
-    <Chips
-      label="Changes view"
-      size="sm"
-      className={className}
-      options={[
-        { key: "log", label: "Change log" },
-        { key: "lapse", label: "Time-lapse" },
-      ]}
-      isOn={(k) => k === view}
-      onPick={(k) => (k === "log" ? onLog() : onTimeLapse())}
-    />
-  );
 }

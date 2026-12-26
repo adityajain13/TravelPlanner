@@ -40,7 +40,7 @@ export function DayCard({
           </span>
         </div>
       ) : (
-        <RouteSketch points={c.points} color={section.color} mini={mini} />
+        <RouteSketch points={c.points} frame={c.frame} way={c.way} color={section.color} mini={mini} />
       )}
       <p className="mt-3 text-[12px] text-muted">
         Day {section.dayNumber} · {formatDayShort(section.date!)}

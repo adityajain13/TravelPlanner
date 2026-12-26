@@ -101,6 +101,9 @@ function entries(): Entry[] {
   return built;
 }
 
+/** Names of the built-in countries and cities. */
+export const knownPlaceNames = (): string[] => entries().map((e) => e.d.name);
+
 /** Country code for a destination typed as text ("Iceland", "Kyoto, Japan"); undefined when it isn't a name we know. */
 export function countryCodeOf(name: string): string | undefined {
   for (const part of [name, name.split(",").pop() ?? ""]) {

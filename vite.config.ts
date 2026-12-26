@@ -49,6 +49,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        importScripts: ["sw-update.js"],
+        globIgnores: ["**/sw-update.js"],
         navigateFallback: `${BASE}index.html`,
         navigateFallbackDenylist: [/\/api\//],
         globPatterns: ["**/*.{js,mjs,css,html,svg,png,woff2,json}"],

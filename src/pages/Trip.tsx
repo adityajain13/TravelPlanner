@@ -59,7 +59,7 @@ import { BudgetPanel, ExpenseForm } from "../components/Budget";
 import { OverviewButton } from "../components/overview/OverviewButton";
 import { OverviewScreen } from "../components/overview/OverviewScreen";
 import { OverviewContent } from "../components/overview/OverviewContent";
-import { TimeLapse } from "../components/timelapse/TimeLapse";
+import { ChangesScreen, type ChangesTab } from "../components/ChangesScreen";
 import { localISO, overviewOf, type OverviewTarget } from "../lib/overview";
 import type { Tab } from "../components/Contents";
 import type { SectionTarget } from "../components/SectionPicker";
@@ -80,7 +80,6 @@ import { MapOverlays } from "../components/trip/MapOverlays";
 import { MapPlaceCard } from "../components/trip/MapPlaceCard";
 import { TravelModeView } from "../components/trip/TravelModeView";
 import { TripDialogs } from "../components/trip/TripDialogs";
-import { HistoryDialog } from "../components/HistoryDialog";
 import { MobileViewSwitch } from "../components/trip/MobileViewSwitch";
 import type {
   DayFrame,
@@ -177,7 +176,6 @@ export function TripPage() {
   const [contentsDrawer, setContentsDrawer] = useState(false);
   useTitle(state?.meta.title, tab === "bookings" ? "Reservations" : tab === "budget" ? "Budget" : null);
   const [showSettings, setShowSettings] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [mapPicked, setMapPicked] = useState<string | null>(null);
   const [dayFrame, setDayFrame] = useState<DayFrame | null>(null);
   // A spot picked by a long press on the map (its place card is open)
@@ -186,7 +184,8 @@ export function TripPage() {
     zoom: number;
   } | null>(null);
   const [showOverview, setShowOverview] = useState(false);
-  const [showTimeLapse, setShowTimeLapse] = useState(false);
+  /** The look-back screen (time-lapse, what changed, change log), and the tab it opens on. */
+  const [changes, setChanges] = useState<ChangesTab | null>(null);
   const headerRef = useRef<HTMLElement>(null);
   const tabScroll = useRef<Partial<Record<Tab, number>>>({});
   const fx = useConverter(state?.meta.currency ?? "CAD");
@@ -289,7 +288,7 @@ export function TripPage() {
   const canLapse = (!!doc && !!readSnapshots(doc).before) || (state?.items.filter((i) => i.kind === "place" && i.lat != null && i.section.startsWith("day:")).length ?? 0) > 1;
   const openTimeLapse = () => {
     setShowOverview(false);
-    setShowTimeLapse(true);
+    setChanges("map");
   };
 
   const sensors = useSensors(
@@ -933,7 +932,7 @@ export function TripPage() {
             />
           </OverviewScreen>
         )}
-        {showTimeLapse && doc && <TimeLapse tripId={id!} doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} />}
+        {changes && doc && <ChangesScreen first={changes} canLapse={canLapse} tripId={id!} doc={doc} state={state} today={today} readOnly={!!readOnly} myEmail={myEmail ?? undefined} onClose={() => setChanges(null)} />}
       </>
     );
 
@@ -1171,7 +1170,7 @@ export function TripPage() {
               syncStatus={syncStatus}
               isOwner={isOwner}
               onShare={() => setSharing(true)}
-              onHistory={() => setShowHistory(true)}
+              onHistory={() => setChanges("log")}
               onSettings={() => setShowSettings(true)}
               onPickCover={() => setPickingCover(true)}
             />
@@ -1293,7 +1292,7 @@ export function TripPage() {
             syncStatus={syncStatus}
             isOwner={isOwner}
             onShare={() => setSharing(true)}
-            onHistory={() => setShowHistory(true)}
+            onHistory={() => setChanges("log")}
             onSettings={() => setShowSettings(true)}
             onPickCover={() => setPickingCover(true)}
             defaults={
@@ -1495,17 +1494,7 @@ export function TripPage() {
           />
         </OverviewScreen>
       )}
-      {showTimeLapse && doc && <TimeLapse tripId={id!} doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} onLog={() => (setShowTimeLapse(false), setShowHistory(true))} />}
-      {showHistory && (
-        <HistoryDialog
-          onTimeLapse={canLapse ? () => (setShowHistory(false), openTimeLapse()) : undefined}
-          doc={doc}
-          state={state}
-          readOnly={readOnly}
-          myEmail={myEmail ?? undefined}
-          onClose={() => setShowHistory(false)}
-        />
-      )}
+      {changes && doc && <ChangesScreen first={changes} canLapse={canLapse} tripId={id!} doc={doc} state={state} today={today} readOnly={!!readOnly} myEmail={myEmail ?? undefined} onClose={() => setChanges(null)} />}
       {nativeReceipt && doc && state && <ReceiptFlow doc={doc} state={state} file={nativeReceipt} onClose={() => setNativeReceipt(null)} />}
       {nativeExpense && doc && state && (
         <ExpenseForm

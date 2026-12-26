@@ -5,6 +5,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { Feature, FeatureCollection } from "geojson";
 import { buildStyle, PROTOMAPS_KEY } from "../../lib/mapStyle";
 import { isDark, useTheme } from "../../lib/theme";
+import { GettingReady } from "./GettingReady";
 import type { LapseStop, StopType } from "./route";
 import { opening, OVERSCAN, planShots, stopCamera, TILE_ZOOM, tilesFor, unwrap, wholeTrip, type Camera, type Shot } from "./shots";
 
@@ -311,20 +312,13 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
         <a href="https://protomaps.com">Protomaps</a> <a href="https://openstreetmap.org/copyright">© OpenStreetMap</a>
       </p>
       {!ready && (
-        <div className="absolute inset-0 grid place-items-center bg-bg" role="status">
-          <div className="w-56 text-center">
-            <p className="text-[15px] font-semibold">Getting your trip ready</p>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
-              <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${pct}%` }} />
-            </div>
-            <p className="mt-2 text-[13px] text-muted tabular-nums">Loading the map · {pct}%</p>
-            {slow && progress < 1 && (
-              <button onClick={() => skip.current()} className="mt-4 rounded-full border border-line px-4 py-2 text-[13px] font-semibold hover:text-accent">
-                Start anyway
-              </button>
-            )}
-          </div>
-        </div>
+        <GettingReady pct={pct}>
+          {slow && progress < 1 && (
+            <button onClick={() => skip.current()} className="mt-4 rounded-full border border-line px-4 py-2 text-[13px] font-semibold hover:text-accent">
+              Start anyway
+            </button>
+          )}
+        </GettingReady>
       )}
     </div>
   );

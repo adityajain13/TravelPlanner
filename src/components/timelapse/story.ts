@@ -1,5 +1,5 @@
 import type { SnapItem, TripSnapshot } from "../../lib/snapshots";
-import { localDestinations } from "../../lib/destinations";
+import { knownPlaceNames } from "../../lib/destinations";
 import { distanceKm } from "../../lib/geocode";
 import { dtf } from "../../lib/intl";
 import { isSight } from "../../lib/sights";
@@ -80,7 +80,7 @@ const plain = (name: string) => name.normalize("NFKD").replace(/\p{M}/gu, "").to
 const km = (a: SnapItem, b: SnapItem) => (a.lat == null || a.lng == null || b.lat == null || b.lng == null ? Infinity : distanceKm([a.lng, a.lat], [b.lng, b.lat]));
 
 export function tellStory(before: TripSnapshot, after: TripSnapshot, facts: Map<string, StopFacts>, cities: CityHit[]): Story {
-  const cityNames = new Set(cities.map((c) => plain(c.name)));
+  const cityNames = new Set([...knownPlaceNames(), ...cities.map((c) => c.name)].map(plain));
   // "Himeji", with nothing saying it's a city, still is one when you stopped at Himeji Castle or Himeji Station nearby.
   // Only for stops that were taken out: Akihabara stays a sight, whatever the shops there are called
   const stillThere = new Set(after.items.map((i) => i.id));
@@ -89,7 +89,7 @@ export function tellStory(before: TripSnapshot, after: TripSnapshot, facts: Map<
     const n = plain(i.name);
     return !i.category && n.length > 2 && !stillThere.has(i.id) && namesakes.some((s) => s.i.id !== i.id && s.name.trim() !== n && s.name.includes(` ${n} `) && km(s.i, i) < 15);
   };
-  const isCity = (i: SnapItem) => CITY_TYPE.test(i.category ?? "") || cityNames.has(plain(i.name)) || localDestinations(plain(i.name)).some((d) => plain(d.name) === plain(i.name)) || isNamed(i);
+  const isCity = (i: SnapItem) => CITY_TYPE.test(i.category ?? "") || cityNames.has(plain(i.name)) || isNamed(i);
   const kindOf = (i: SnapItem): "city" | "sight" | "other" | "none" => {
     if (i.kind !== "place" || !i.name.trim()) return "none";
     if (isCity(i)) return "city";

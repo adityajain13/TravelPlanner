@@ -3,7 +3,7 @@ import { sortReservations } from "./trips";
 import { addDays, daysBetween, formatShort, parseISODate } from "./dates";
 import { dtf } from "./intl";
 import type { Line } from "./budget";
-import type { LegState, TravelMode } from "./routing";
+import type { LegResult, LegState, TravelMode } from "./routing";
 import type { SectionInfo } from "../components/Section";
 
 /* Pure trip-overview logic: readiness, nudges, budget pace and day summaries. No React here. */
@@ -21,6 +21,31 @@ export interface LookItem {
   action?: { label: string; go: OverviewTarget };
 }
 export type Overview = ReturnType<typeof overviewOf>;
+
+type Pt = [number, number];
+/** A stretch of a day: along its saved road or track (`real`), or a straight line until there's a route. */
+export interface DayWay {
+  coords: Pt[];
+  real: boolean;
+}
+
+/** The corners of the area a day's routes cover, when they reach clearly past its stops. */
+function beyond(points: Pt[], way: DayWay[]): Pt[] {
+  if (points.length < 2) return [];
+  const box = (ps: Pt[]) => {
+    const b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of ps) (b[0] = Math.min(b[0], x)), (b[1] = Math.min(b[1], y)), (b[2] = Math.max(b[2], x)), (b[3] = Math.max(b[3], y));
+    return b;
+  };
+  const s = box(points);
+  const w = box([...points, ...way.flatMap((l) => l.coords)]);
+  const slack = Math.max(s[2] - s[0], s[3] - s[1]) * 0.04;
+  if (!w.some((v, i) => Math.abs(v - s[i]) > slack)) return [];
+  return [
+    [w[0], w[1]],
+    [w[2], w[3]],
+  ];
+}
 
 type Leg = { mode: TravelMode; state?: LegState; from?: [number, number]; to?: [number, number]; who?: string[] };
 
@@ -200,7 +225,8 @@ export function dayCardOf(s: SectionInfo, legs: Map<string, Leg> | undefined, su
     modes.set(l.mode, (modes.get(l.mode) ?? 0) + l.state.distance);
   }
   const mode = [...modes].sort((a, b) => b[1] - a[1])[0]?.[0];
-  const route = legs ? routeOf(legs) : [];
+  const { route, way } = legs ? routeOf(legs) : { route: [], way: [] };
+  const points: Pt[] = route.length > 1 ? route : stops.filter((i) => i.lat != null && i.lng != null).map((i) => [i.lng!, i.lat!]);
   const bookings = [...(legs?.keys() ?? [])].filter((k) => k.startsWith("res:")).length;
   return {
     title: subtitle ?? (named || (route.length > 1 ? "Travel day" : "Nothing yet")),
@@ -210,7 +236,10 @@ export function dayCardOf(s: SectionInfo, legs: Map<string, Leg> | undefined, su
     distanceKm: meters / 1000,
     mode,
     // The whole day as travelled (hotel, bookings, airports and stops); just the stops when it isn't routed yet
-    points: route.length > 1 ? route : stops.filter((i) => i.lat != null && i.lng != null).map((i) => [i.lng!, i.lat!] as [number, number]),
+    points,
+    way: route.length > 1 ? way : [{ coords: points, real: false }],
+    // What the day's map has to show: a route that swings out past the stops widens it
+    frame: [...points, ...beyond(points, way)],
   };
 }
 
@@ -220,24 +249,31 @@ const near = (a: [number, number], b: [number, number]) => Math.abs(a[0] - b[0])
  * The day's legs chained end to end into one path of points. Flight hops are left out (they'd
  * shrink the city to a dot); on days where people split up, one person's way is shown.
  */
-function routeOf(legs: Map<string, Leg>): [number, number][] {
+function routeOf(legs: Map<string, Leg>): { route: Pt[]; way: DayWay[] } {
   const firstWho = [...legs.values()].find((l) => l.who?.length)?.who?.[0];
   const pool = [...legs.values()].filter(
     (l) => l.from && l.to && !(typeof l.state === "object" && l.state.mode === "flight") && (!l.who?.length || l.who[0] === firstWho),
   );
-  const out: [number, number][] = [];
+  const out: Pt[] = [];
+  const way: DayWay[] = [];
+  const go = (l: Leg) => {
+    const real = typeof l.state === "object" && l.state.coords.length > 2;
+    way.push({ coords: real ? (l.state as LegResult).coords : [l.from!, l.to!], real });
+  };
   while (pool.length) {
     // Start where no other leg ends (the morning hotel or the first stop), then follow from → to
     let i = pool.findIndex((l) => !pool.some((m) => m !== l && near(m.to!, l.from!)));
     if (i < 0) i = 0;
     let cur = pool.splice(i, 1)[0];
     out.push(cur.from!, cur.to!);
+    go(cur);
     for (let j; (j = pool.findIndex((l) => near(l.from!, cur.to!))) >= 0; ) {
       cur = pool.splice(j, 1)[0];
       out.push(cur.to!);
+      go(cur);
     }
   }
-  return out.filter((p, k) => k === 0 || !near(p, out[k - 1]));
+  return { route: out.filter((p, k) => k === 0 || !near(p, out[k - 1])), way };
 }
 
 /** "2.1 km walk", "12 km drive", "5.6 km by transit". */

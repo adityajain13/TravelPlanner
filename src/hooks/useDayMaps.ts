@@ -29,7 +29,7 @@ export function useDayMaps({ tripId, sections, legs, theme, canSave, draw }: { t
         (sections ?? []).flatMap((s) => {
           if (s.kind !== "day") return [];
           const own = legs.get(s.writeKey ?? s.key);
-          const { points } = dayCardOf(s, own);
+          const { frame: points } = dayCardOf(s, own);
           return points.length ? [[points, [...(own?.values() ?? [])].every((l) => l.state && l.state !== "loading")]] : [];
         }),
       ),

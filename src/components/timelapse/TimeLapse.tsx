@@ -1,8 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { ChangesViews } from "../HistoryDialog";
-import { createPortal } from "react-dom";
 import type * as Y from "yjs";
-import { Pause, Play, RotateCcw, X } from "lucide-react";
+import { Pause, Play, RotateCcw } from "lucide-react";
 import { diffSnapshots, liveSnapshot, readSnapshots, type BookingChange, type SnapBooking, type SnapshotDiff } from "../../lib/snapshots";
 import { readTrip, snapshotTrip } from "../../lib/trips";
 import { historyArray } from "../../lib/history";
@@ -13,7 +11,7 @@ import { makeLabels, storyLines, tellStory, type Labels, type Story, type StoryD
 import { lapseStops, type LapseFlight, type LapseStop } from "./route";
 import { savedPaths } from "../../lib/routing";
 import { airportsNow, flightAirports, flightArc, flightInstant, loadAirports } from "../../lib/airports";
-import { Chips } from "../Pickers";
+import { GettingReady } from "./GettingReady";
 import { EmptyState } from "../EmptyState";
 
 const LapseMap = lazy(() => import("./LapseMap").then((m) => ({ default: m.LapseMap })));
@@ -38,7 +36,8 @@ function useDocTick(doc: Y.Doc) {
 const shortDate = (ms: number) => dtf(undefined, { month: "short", day: "numeric" }).format(new Date(ms));
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tripId: string; doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void; /** Switch to the change log. */ onLog?: () => void }) {
+/** The map and the What changed page, inside ChangesScreen. The map keeps its place while another tab is up. */
+export function TimeLapse({ tripId, doc, today, readOnly, view }: { tripId: string; doc: Y.Doc; today: string; readOnly: boolean; view: "map" | "changes" | "log" }) {
   const tick = useDocTick(doc);
   const snaps = useMemo(() => readSnapshots(doc), [doc, tick]);
   const trip = useMemo(() => readTrip(doc), [doc, tick]);
@@ -97,7 +96,9 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   );
   const hasBoth = !!story?.days.some((d) => d.stops.length) && !!story?.days.some((d) => d.others.length);
 
-  const [view, setView] = useState<"map" | "changes">("map");
+  // The map loads when it's first looked at, not behind the other page
+  const [seen, setSeen] = useState(view === "map");
+  if (view === "map" && !seen) setSeen(true);
   // How many stops have landed; one more than there are is the end, over the whole trip
   const [at, setAt] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -115,13 +116,6 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
     if (done) setPlaying(false);
   }, [done]);
 
-  // Escape closes the screen (the confirm dialog, when up, takes its own Escape first)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const retakeBefore = async () => {
     if (await askConfirm({ title: "Retake the before plan?", body: "It replaces the saved \"before\" plan with the trip as it is right now.", confirmLabel: "Retake", danger: false }))
       snapshotTrip(doc, "before", true);
@@ -134,16 +128,10 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   };
 
   if (!after || !story || (!before && !stops.length)) {
-    return createPortal(
-      <div className="fixed inset-0 z-[90] grid place-items-center bg-bg p-6 text-center text-muted" role="dialog" aria-label="How the trip changed">
-        <div>
-          <p>No pinned stops on this trip yet.</p>
-          <button onClick={onClose} className="mt-4 rounded-full border border-line px-4 py-2 text-fg">
-            Close
-          </button>
-        </div>
-      </div>,
-      document.body,
+    return view === "log" ? null : (
+      <div className="absolute inset-0 grid place-items-center">
+        <EmptyState art="compass" title="No pins to play">Stops with a place on the map show up here.</EmptyState>
+      </div>
     );
   }
 
@@ -152,29 +140,14 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   const canRetakeBefore = !trip.meta.endDate || today <= trip.meta.endDate;
   const lines = storyLines(story, L);
 
-  return createPortal(
-    <div className="fixed inset-0 z-[90] flex flex-col bg-bg" role="dialog" aria-label="Time-lapse">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-        <button onClick={onClose} aria-label="Close time-lapse" className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-surface-2">
-          <X className="size-5" />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-[19px] leading-tight">{trip.meta.title || "Time-lapse"}</h2>
-          {view === "changes" && before && (
-            <p className="truncate text-[12px] text-muted">
-              Plan on {shortDate(before.at)} vs {afterDate}
-            </p>
-          )}
-        </div>
-        {onLog && <ChangesViews view="lapse" onLog={onLog} onTimeLapse={() => undefined} className="shrink-0" />}
-      </header>
-
-      {view === "map" && (
-        <>
+  return (
+    <>
+      {seen && (
+        <div className={`absolute inset-0 flex flex-col ${view === "map" ? "" : "invisible"}`} inert={view !== "map"}>
           <div className="relative min-h-0 flex-1">
-            {flies && !airports && !noAirports ? null : stops.length ? (
-              <Suspense fallback={null}>
-                <LapseMap stops={stops} at={at} playing={playing} speed={speed} onAt={setAt} onPause={() => setPlaying(false)} onLoaded={setLoaded} />
+            {flies && !airports && !noAirports ? <GettingReady /> : stops.length ? (
+              <Suspense fallback={<GettingReady />}>
+                <LapseMap stops={stops} at={at} playing={playing && view === "map"} speed={speed} onAt={setAt} onPause={() => setPlaying(false)} onLoaded={setLoaded} />
               </Suspense>
             ) : (
               <div className="grid h-full place-items-center">
@@ -195,7 +168,6 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
                 Sights only
               </button>
             )}
-            {before && <ViewChips view={view} onPick={setView} className="absolute top-3 left-3 z-10 rounded-full bg-bg/80 p-1 backdrop-blur" />}
           </div>
           {stops.length > 0 && (
             <div className="border-t border-line pb-[env(safe-area-inset-bottom)]">
@@ -228,13 +200,15 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
               </div>
             </div>
           )}
-        </>
+        </div>
       )}
 
       {view === "changes" && before && diff && (
-      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <div className="absolute inset-0 overflow-x-hidden overflow-y-auto">
       <main className="mx-auto w-full max-w-3xl space-y-7 px-4 py-6 sm:px-6">
-        <ViewChips view={view} onPick={setView} />
+        <p className="text-[13px] text-muted">
+          Plan on {shortDate(before.at)} vs {afterDate}
+        </p>
         {before.partial && (
           <p className="text-[13px] text-muted">
             Some early changes weren't kept, so this starts from {oldestAt ? shortDate(oldestAt) : "when the log begins"}.
@@ -285,24 +259,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
       </main>
       </div>
       )}
-    </div>,
-    document.body,
-  );
-}
-
-function ViewChips({ view, onPick, className }: { view: "map" | "changes"; onPick: (v: "map" | "changes") => void; className?: string }) {
-  return (
-    <Chips
-      label="Time-lapse view"
-      size="sm"
-      className={className}
-      options={[
-        { key: "map" as const, label: "Map" },
-        { key: "changes" as const, label: "What changed" },
-      ]}
-      isOn={(k) => k === view}
-      onPick={onPick}
-    />
+    </>
   );
 }
 

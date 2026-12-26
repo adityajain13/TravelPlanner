@@ -14,7 +14,7 @@ export function DaysGrid({ tripId, readOnly, sections, legs, subtitles, onGo }: 
   const stops = days.reduce((n, s) => n + placesOf(s).length, 0);
   const [theme] = useTheme();
   const maps = useMiniMaps(
-    days.map((s) => ({ key: s.key, points: dayCardOf(s, legs.get(s.writeKey ?? s.key)).points })),
+    days.map((s) => ({ key: s.key, points: dayCardOf(s, legs.get(s.writeKey ?? s.key)).frame })),
     theme,
     tripId,
     !readOnly,
