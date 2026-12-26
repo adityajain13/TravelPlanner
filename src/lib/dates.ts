@@ -35,6 +35,9 @@ const fmt = (opts: Intl.DateTimeFormatOptions) =>
 export const formatDayHeading = (s: string) =>
   fmt({ weekday: "long", month: "long", day: "numeric" }).format(parseISODate(s));
 
+/** "Wed, Sep 30" */
+export const formatDayShort = (s: string) => fmt({ weekday: "short", month: "short", day: "numeric" }).format(parseISODate(s));
+
 export const formatShort = (s: string) => fmt({ month: "short", day: "numeric" }).format(parseISODate(s));
 
 export function formatRange(start?: string, end?: string): string {

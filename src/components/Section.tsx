@@ -11,7 +11,7 @@ import { GotItContext, UpdatedPill } from "./ChangedBooking";
 import { LegChip } from "./LegChip";
 import { formatDistance, formatDuration, type LegState, type TravelMode } from "../lib/routing";
 import { googleMapsLink, type PlaceResult } from "../lib/photon";
-import { formatDayHeading } from "../lib/dates";
+import { formatDayHeading, formatDayShort } from "../lib/dates";
 import { ItemCard, PinMarker, TITLE_ACTIONS, chip as timeChip } from "./ItemCard";
 import { ChipScroller } from "./ChipScroller";
 import { WalkButton } from "./WalkButton";
@@ -693,7 +693,9 @@ function SectionTitle({ info, readOnly, onRename }: { info: SectionInfo; readOnl
     return (
       <h3 className="truncate font-display text-[21px]">
         <span className="font-semibold text-muted">Day {info.dayNumber} · </span>
-        {formatDayHeading(info.date!)}
+        {/* The full weekday and month don't fit beside the buttons on a phone */}
+        <span className="md:hidden">{formatDayShort(info.date!)}</span>
+        <span className="max-md:hidden">{formatDayHeading(info.date!)}</span>
       </h3>
     );
   if (info.readonlyTitle || !onRename || readOnly) return <h3 className="truncate font-display text-[21px]">{info.title}</h3>;
