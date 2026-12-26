@@ -314,8 +314,24 @@ async function fetchLeg(req: LegRequest): Promise<LegResult | null> {
 
 export type LegState = LegResult | "loading" | "failed";
 
-/** Resolves every leg: the trip's saved routes, then this device's cache, then the network (sequentially, politely). */
-export function useLegs(requests: LegRequest[], doc?: Y.Doc | null, canSave = false): Map<string, LegState> {
+/** The trip's saved routes, by where they start and end (whatever the mode or day). No lookups. */
+export function savedPaths(doc: Y.Doc): Map<string, [number, number][]> {
+  const out = new Map<string, [number, number][]>();
+  const at = new Map<string, number>(); // the newest wins when a hop was saved by train and by car
+  doc.getMap<SharedRoute>(ROUTES_MAP).forEach((r, key) => {
+    const ends = /^\w+:([^@]+)/.exec(key)?.[1];
+    // A straight stand-in (a flight, or no route found) isn't a path worth following
+    if (ends && r.result?.coords?.length > 2 && r.fetchedAt >= (at.get(ends) ?? 0)) out.set(ends, r.result.coords), at.set(ends, r.fetchedAt);
+  });
+  return out;
+}
+export const pathKey = (a: [number, number], b: [number, number]) => `${r5(a[0])},${r5(a[1])}>${r5(b[0])},${r5(b[1])}`;
+
+/**
+ * Resolves every leg: the trip's saved routes, then this device's cache, then the network (sequentially, politely).
+ * `over`: the trip has ended, so a saved route is never searched again (timetables don't cover the past anyway).
+ */
+export function useLegs(requests: LegRequest[], doc?: Y.Doc | null, canSave = false, over = false): Map<string, LegState> {
   const [results, setResults] = useState<Map<string, LegState>>(new Map());
   const keys = requests.map((r) => r.key).join("|");
 
@@ -352,7 +368,7 @@ export function useLegs(requests: LegRequest[], doc?: Y.Doc | null, canSave = fa
         const preNavitime = r.mode === "transit" && inJapan(r.from) && inJapan(r.to) && typeof c?.result === "object" && c.result.source !== "navitime" && c.fetchedAt < JAPAN_ORDER_CHANGED;
         // NAVITIME answers from before "quickest of 5 routes" get one refresh too
         const oldNavitime = typeof c?.result === "object" && c.result.source === "navitime" && c.fetchedAt < NAVITIME_QUICKEST;
-        const fresh = c && !preNavitime && !oldNavitime && Date.now() - c.fetchedAt < ttl;
+        const fresh = c && (over || (!preNavitime && !oldNavitime && Date.now() - c.fetchedAt < ttl));
         if (c && (fresh || !navigator.onLine))
           set(r.key, typeof c.result === "object" && c.result.mode === "transit" ? { ...c.result, distance: Math.max(c.result.distance, pathKm(c.result.coords), distanceKm(r.from, r.to) * 1000) } : c.result);
         else todo.push(r);
@@ -381,7 +397,7 @@ export function useLegs(requests: LegRequest[], doc?: Y.Doc | null, canSave = fa
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys]);
+  }, [keys, over]);
 
   return results;
 }

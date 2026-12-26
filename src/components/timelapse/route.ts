@@ -2,7 +2,10 @@ import type { SnapItem, TripSnapshot } from "../../lib/snapshots";
 import { distanceKm } from "../../lib/geocode";
 import { isHome } from "../../lib/sights";
 import { dayColor } from "../../lib/colors";
+import { pathKey } from "../../lib/routing";
 import type { Story } from "./story";
+
+type Pt = [number, number]; // [lng, lat]
 
 /** One pin of the replay, in the order you went. */
 export interface LapseStop {
@@ -12,77 +15,97 @@ export interface LapseStop {
   lat: number;
   date: string;
   color: string;
-  /** A sight gets a full pin, its name and a moment on screen. Food, shops and stations are small quick dots. */
-  sight: boolean;
-  /** What the camera frames from here on: a part of the day's stops. Unset: it stays where it was. */
-  frame?: number;
-  how?: Story["days"][number]["stops"][number]["how"];
+  /** Which part of the trip the camera shows for it. The camera only moves when this changes. */
+  region: number;
+  /** Food, shops, stations and beds since the pin before: faint dots that come along with this one. */
+  dots: { lng: number; lat: number; color: string }[];
+  /** The way here from the pin before, along the trip's saved roads and tracks. Empty for the first. */
+  path: Pt[];
+  /** Some of `path` is a straight line: no route was saved for it. */
+  guess: boolean;
+  /** Planned for another day. */
   from?: string;
 }
 
-/** Every pinned stop of the trip's days in order. Homes are left out: a replay is something you show people. */
-export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<string, string>): LapseStop[] {
+/** A region grows until it's this wide (corner to corner). Kansai fits, Hiroshima is its own. */
+const REGION_KM = 130;
+
+const kmOf = (path: Pt[]) => path.reduce((s, p, i) => (i ? s + distanceKm(path[i - 1], p) : 0), 0);
+
+/**
+ * The way from one stop to the next: the saved route, or the one saved for the way back, or (overnight) the evening's
+ * route to where you slept and the morning's from there. Null when nothing was saved.
+ */
+function wayBetween(a: Pt, b: Pt, saved: Map<string, Pt[]>): Pt[] | null {
+  const there = saved.get(pathKey(a, b));
+  if (there) return there;
+  const back = saved.get(pathKey(b, a));
+  if (back) return [...back].reverse();
+  const [start, end] = pathKey(a, b).split(">");
+  const near = (p: Pt, q: Pt) => distanceKm(p, q) < 1;
+  let best: Pt[] | null = null;
+  for (const [k1, out] of saved) {
+    if (!k1.startsWith(`${start}>`)) continue;
+    for (const [k2, into] of saved) {
+      if (!k2.endsWith(`>${end}`) || !near(out[out.length - 1], into[0])) continue;
+      const way = [...out, ...into];
+      if (!best || kmOf(way) < kmOf(best)) best = way;
+    }
+  }
+  return best;
+}
+
+/** How long the line takes to get to a stop: longer for a longer way. */
+export const growMs = (s: LapseStop) => (s.path.length ? 900 + Math.min(1900, kmOf(s.path) * 45) : 0);
+
+/**
+ * The trip's sights in order, with everything else as dots on the side. Homes are left out: a replay is something you
+ * show people. A trip without sights plays its other stops.
+ */
+export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<string, string>, saved: Map<string, Pt[]> = new Map()): LapseStop[] {
   const told = new Map(story.days.flatMap((d) => d.stops).map((s) => [s.item.id, s]));
   const dates = story.days.map((d) => d.date);
   const start = trip.startDate ? Date.parse(trip.startDate) : NaN;
-  const byDay = new Map<string, SnapItem[]>();
-  for (const i of trip.items) {
-    if (!i.section.startsWith("day:") || i.kind !== "place" || i.lat == null || i.lng == null || isHome(i.name, i.category)) continue;
-    const d = i.section.slice(4);
-    byDay.set(d, [...(byDay.get(d) ?? []), i]);
-  }
-  const out: LapseStop[] = [];
+  const all: (SnapItem & { date: string; color: string; lng: number; lat: number })[] = [];
   for (const date of dates) {
     const n = Number.isNaN(start) ? dates.indexOf(date) : Math.round((Date.parse(date) - start) / 86_400_000);
-    for (const i of (byDay.get(date) ?? []).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))) {
-      const s = told.get(i.id);
-      const prev = out[out.length - 1];
-      // The same spot twice in a row (left the hotel, came back) is one pin
-      if (!s && prev && prev.date === date && distanceKm([prev.lng, prev.lat], [i.lng!, i.lat!]) < 0.05) continue;
-      out.push({ id: i.id, name: i.name, lng: i.lng!, lat: i.lat!, date, color: dayColor(Math.max(0, n), date, colors), sight: !!s, how: s?.how, from: s?.from });
-    }
+    const color = dayColor(Math.max(0, n), date, colors);
+    for (const i of trip.items.filter((x) => x.section === `day:${date}`).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0)))
+      if (i.kind === "place" && i.lat != null && i.lng != null && !isHome(i.name, i.category)) all.push({ ...i, lng: i.lng, lat: i.lat, date, color });
   }
-  setFrames(out);
+
+  const anySight = all.some((i) => told.has(i.id));
+  const out: LapseStop[] = [];
+  let dots: LapseStop["dots"] = [];
+  let path: Pt[] = [];
+  let guess = false;
+  let prev: Pt | undefined;
+  let region = 0;
+  let box: [number, number, number, number] | undefined; // west, south, east, north
+  for (const i of all) {
+    const here: Pt = [i.lng, i.lat];
+    // Through every stop on the way, food and stations included: that's the way you went
+    if (prev && out.length && distanceKm(prev, here) > 0.05) {
+      const way = wayBetween(prev, here, saved);
+      if (!way) guess = true;
+      path.push(...(way ?? [prev, here]));
+    }
+    prev = here;
+    if (anySight && !told.has(i.id)) {
+      dots.push({ lng: i.lng, lat: i.lat, color: i.color });
+      continue;
+    }
+    const grown: typeof box = box ? [Math.min(box[0], i.lng), Math.min(box[1], i.lat), Math.max(box[2], i.lng), Math.max(box[3], i.lat)] : [i.lng, i.lat, i.lng, i.lat];
+    if (box && distanceKm([grown[0], grown[1]], [grown[2], grown[3]]) > REGION_KM) {
+      region++;
+      box = [i.lng, i.lat, i.lng, i.lat];
+    } else box = grown;
+    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, region, dots, path, guess, from: told.get(i.id)?.from });
+    dots = [];
+    path = [];
+    guess = false;
+  }
+  // Whatever came after the last sight still shows
+  if (out.length) out[out.length - 1].dots.push(...dots);
   return out;
-}
-
-/** Stops further apart than this get a camera move of their own (Osaka in the morning, Hiroshima by noon). */
-const APART_KM = 12;
-
-/** Splits each day into areas and numbers the ones worth looking at: those with a sight, or a whole day without any. */
-function setFrames(stops: LapseStop[]) {
-  let area: LapseStop[] = [];
-  let frame = 0;
-  const close = () => {
-    if (area.some((s) => s.sight)) {
-      frame++;
-      for (const s of area) s.frame = frame;
-    }
-    area = [];
-  };
-  for (const s of stops) {
-    const prev = area[area.length - 1];
-    if (prev && (prev.date !== s.date || distanceKm([prev.lng, prev.lat], [s.lng, s.lat]) > APART_KM)) close();
-    area.push(s);
-  }
-  close();
-  for (const date of new Set(stops.map((s) => s.date))) {
-    const day = stops.filter((s) => s.date === date);
-    if (day.some((s) => s.sight)) continue;
-    frame++;
-    for (const s of day) s.frame = frame;
-  }
-}
-
-const SIGHT_MS = 1100;
-/** Extra time after the first stop of a new area, while the camera moves there. */
-const MOVE_MS = 1000;
-
-/** How long to wait before stop `n` (0-based) lands, or before pulling back over the whole trip when it's one past the last. A day's small dots together never take more than a second. */
-export function waitBefore(stops: LapseStop[], n: number): number {
-  const prev = stops[n - 1];
-  if (!prev) return 800;
-  const small = stops.filter((x) => x.date === prev.date && !x.sight).length;
-  // A sight stays up long enough to read its name, whatever comes next
-  return (prev.sight ? SIGHT_MS : Math.min(150, 1000 / Math.max(1, small))) + (prev.frame && stops[n - 2]?.frame !== prev.frame ? MOVE_MS : 0);
 }

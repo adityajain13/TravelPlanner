@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { loadAirports, type AirportDb } from "../lib/airports";
 import { useLegs } from "../lib/routing";
+import { todayISO } from "../lib/dates";
 import { airportPins, buildItinerary, legsByPlan, mapRoutes, mergeLegs, NO_VIA, viaLegs, withAutoTimes } from "../lib/itinerary";
 import type { TripState } from "../lib/trips";
 import type * as Y from "yjs";
@@ -22,13 +23,14 @@ export function useItinerary(state: TripState | null, opts: { focus: string | nu
   // Airports from flight bookings: a plane pin each, and an arc per flight (never routed like a leg)
   const flights = useMemo(() => airportPins(state, view, airportDb, focus), [airportDb, state, view, focus]);
   // Route every direct leg (stop to stop, hotel, airports); cached per device
-  const legResults = useLegs(view?.legs.map((l) => l.req) ?? [], doc, canSave);
+  const over = !!state?.meta.endDate && state.meta.endDate < todayISO();
+  const legResults = useLegs(view?.legs.map((l) => l.req) ?? [], doc, canSave, over);
   const legsDirect = useMemo(() => legsByPlan(view?.legs ?? [], legResults, state), [view, legResults, state]);
   // Times from the direct legs only; bookings between two stops are then slotted from those times
   const timed1 = useMemo(() => withAutoTimes(view, state, autoOn, legsDirect), [view, state, autoOn, legsDirect]);
   const via = useMemo(() => (state ? viaLegs(timed1.sections, state, view?.legs ?? []) : NO_VIA), [timed1, state, view]);
   // Legs from a booking into the next stop (and from the stop before into the booking), routed the same way
-  const viaResults = useLegs(via.legs.map((l) => l.req), doc, canSave);
+  const viaResults = useLegs(via.legs.map((l) => l.req), doc, canSave, over);
   const results = useMemo(() => new Map([...legResults, ...viaResults]), [legResults, viaResults]);
   const legs = useMemo(() => mergeLegs(view?.legs ?? [], via), [view, via]);
   const routes = useMemo(() => mapRoutes(legs, results, focus, viewing), [legs, results, focus, viewing]);

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChangesViews } from "../HistoryDialog";
 import { createPortal } from "react-dom";
 import type * as Y from "yjs";
@@ -10,7 +10,8 @@ import { dtf } from "../../lib/intl";
 import { askConfirm } from "../ConfirmDialog";
 import { cityOf, tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
 import { makeLabels, storyLines, tellStory, type Labels, type Story, type StoryDay, type StoryStop } from "./story";
-import { lapseStops, waitBefore, type LapseStop } from "./route";
+import { growMs, lapseStops, type LapseStop } from "./route";
+import { savedPaths } from "../../lib/routing";
 import { Chips } from "../Pickers";
 import { EmptyState } from "../EmptyState";
 
@@ -34,6 +35,9 @@ function useDocTick(doc: Y.Doc) {
 }
 
 const shortDate = (ms: number) => dtf(undefined, { month: "short", day: "numeric" }).format(new Date(ms));
+/** How long a stop has the screen once its line is there: time to read the name. */
+const READ_MS = 1100;
+
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tripId: string; doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void; /** Switch to the change log. */ onLog?: () => void }) {
@@ -70,16 +74,28 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   );
   // With no plan saved before the trip there's nothing to compare, but the map still plays
   const story: Story | null = useMemo(() => (after ? tellStory(before ?? after, after, facts, cities) : null), [before, after, facts, cities]);
-  const stops = useMemo(() => (after && story ? lapseStops(after, story, trip.meta.dayColors) : []), [after, story, trip.meta.dayColors]);
+  const fresh = useMemo(() => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc)) : []), [after, story, trip.meta.dayColors, doc, tick]);
 
   const [view, setView] = useState<"map" | "changes">("map");
-  // How many stops have landed; one more than there are is the end, with the whole trip in frame. Starts by itself, unless the device asks for less motion
+  // `at`: how many stops have landed. `aim`: the stop the camera is on, or on its way to (-1 before the first and past
+  // the last: the whole trip). `settled`: the region the camera is resting on, with its map loaded
   const [at, setAt] = useState(0);
+  const [aim, setAim] = useState(-1);
+  const [settled, setSettled] = useState<number | null>(null);
+  // Starts by itself, unless the device asks for less motion
   const [playing, setPlaying] = useState(() => !reducedMotion());
+  // Something synced in mid-replay doesn't restart it: the stops stay as they were until it pauses
+  const kept = useRef(fresh);
+  if (!playing || at === 0) kept.current = fresh;
+  const stops = kept.current;
   const shown = Math.min(at, stops.length);
+  const region = stops[aim]?.region ?? -1;
   const cur = shown > 0 ? stops[shown - 1] : undefined;
-  const done = stops.length > 0 && at > stops.length;
-  const [mapReady, setMapReady] = useState(false);
+  const done = stops.length > 0 && aim >= stops.length;
+  const jumpTo = (n: number) => {
+    setAt(Math.min(n, stops.length));
+    setAim(n - 1);
+  };
 
   // Escape closes the screen (the confirm dialog, when up, takes its own Escape first)
   useEffect(() => {
@@ -88,12 +104,18 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Read the name, send the camera to the next stop, wait for it to be there with the map drawn, let the stop land
   useEffect(() => {
-    if (!playing || view !== "map" || !stops.length || !mapReady) return;
-    if (at > stops.length) return setPlaying(false);
-    const t = setTimeout(() => setAt(at + 1), waitBefore(stops, at));
-    return () => clearTimeout(t);
-  }, [playing, view, at, stops, mapReady]);
+    if (!playing || view !== "map" || !stops.length || settled !== region) return;
+    if (aim !== at) {
+      // A way into a new region was already drawn while the camera travelled
+      const sameRegion = at > 1 && stops[at - 1].region === stops[at - 2].region;
+      const t = setTimeout(() => setAim(at), at ? READ_MS + (sameRegion ? growMs(stops[at - 1]) : 0) : 900);
+      return () => clearTimeout(t);
+    }
+    if (at >= stops.length) setPlaying(false);
+    else setAt(at + 1);
+  }, [playing, view, stops, settled, region, aim, at]);
 
   const retakeBefore = async () => {
     if (await askConfirm({ title: "Retake the before plan?", body: "It replaces the saved \"before\" plan with the trip as it is right now.", confirmLabel: "Retake", danger: false }))
@@ -102,7 +124,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
 
   const onPlayToggle = () => {
     if (playing) return setPlaying(false);
-    if (done) setAt(0);
+    if (done) jumpTo(0);
     setPlaying(true);
   };
 
@@ -147,7 +169,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
           <div className="relative min-h-0 flex-1">
             {stops.length ? (
               <Suspense fallback={null}>
-                <LapseMap stops={stops} shown={shown} done={done} onReady={setMapReady} />
+                <LapseMap stops={stops} shown={shown} aim={aim} region={region} onSettled={setSettled} />
               </Suspense>
             ) : (
               <div className="grid h-full place-items-center">
@@ -163,8 +185,8 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
                   type="range"
                   min={0}
                   max={stops.length + 1}
-                  value={at}
-                  onChange={(e) => (setPlaying(false), setAt(Number(e.target.value)))}
+                  value={done ? stops.length + 1 : shown}
+                  onChange={(e) => (setPlaying(false), jumpTo(Number(e.target.value)))}
                   aria-label="Place in the trip"
                   aria-valuetext={cur ? `${L.dayTitle(cur.date)}, ${cur.name}` : "Start"}
                   className="h-6 w-full cursor-pointer accent-[var(--accent)]"
@@ -259,21 +281,19 @@ function ViewChips({ view, onPick, className }: { view: "map" | "changes"; onPic
 
 /** Under the map: the day and city, and the sight that just landed. At the end, the trip in one line. */
 function Caption({ cur, done, stops, days, cities, L }: { cur?: LapseStop; done: boolean; stops: LapseStop[]; days: number; cities: CityHit[]; L: Labels }) {
-  const sights = new Set(stops.filter((s) => s.sight).map((s) => s.name)).size;
+  const sights = new Set(stops.map((s) => s.name)).size;
   const city = cur && cityOf(cur.lat, cur.lng, cities)?.name;
-  // Between sights the last one of the day stays up
-  const last = cur && stops.slice(0, stops.indexOf(cur) + 1).filter((s) => s.sight && s.date === cur.date).pop();
   const [top, main] = !cur
     ? ["The whole trip", "Stop by stop"]
     : done
-      ? ["That was the trip", [`${sights} ${sights === 1 ? "sight" : "sights"}`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")]
-      : [[L.dayTitle(cur.date), last && city].filter(Boolean).join(" · "), last?.name ?? city ?? "On the move"];
+      ? ["That was the trip", [`${sights} ${sights === 1 ? "place" : "places"}`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")]
+      : [[L.dayTitle(cur.date), city].filter(Boolean).join(" · "), cur.name];
   return (
     <div aria-live="polite" className="min-w-0 flex-1">
       <p className="truncate text-[12px] text-muted">{top}</p>
       <p className="flex items-center gap-2 text-[15px] leading-snug font-semibold">
         <span className="truncate">{main}</span>
-        {!done && last?.how === "moved" && <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">Planned for {L.day(last.from!)}</span>}
+        {!done && cur?.from && <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">Planned for {L.day(cur.from)}</span>}
       </p>
     </div>
   );
