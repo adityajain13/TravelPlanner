@@ -11,7 +11,9 @@ import { planShots, stopCamera, TILE_ZOOM, tilesFor, wholeTrip, type Camera, typ
 maplibregl.setWorkerUrl(workerUrl);
 
 /** How long the replay rests on a stop: a moment for a konbini, time to look for a sight. */
-const restMs = (s: LapseStop | undefined) => (s?.type === "sight" ? 1600 : 500);
+const restMs = (s: LapseStop | undefined) => (s?.type === "sight" ? 1600 : s?.type === "bed" ? 900 : 500);
+/** While the map is still drawing what just came into view, the replay eases down to this share of its speed. */
+const WAITING = 0.12;
 /** A name stays up a little into the next ride. */
 const TAG_MS = 800;
 /** The map is drawn this much past the screen's edges (px), so what comes into view is already there. */
@@ -246,6 +248,10 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, stops, at]);
 
+  /** 1 at full speed; lower while the map catches up. */
+  const ease = useRef(1);
+  /** How long the map has been catching up (ms). */
+  const behind = useRef(0);
   // One clock drives the camera, the line and the dot together
   useEffect(() => {
     const map = mapRef.current;
@@ -256,8 +262,13 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
     const s = stops[at];
     const frame = (now: number) => {
       // A hiccup slows the replay down instead of skipping ahead
-      let dt = Math.min(50, now - last) * speed;
+      const real = Math.min(50, now - last);
       last = now;
+      const keepingUp = !map.getSource("protomaps") || map.isSourceLoaded("protomaps");
+      // A tile or two popping in is normal and not worth a change of pace; falling behind is
+      behind.current = keepingUp ? 0 : behind.current + real;
+      ease.current = behind.current < 150 ? Math.min(1, ease.current + real / 500) : Math.max(WAITING, ease.current - real / 300);
+      let dt = real * speed * ease.current;
       const c = clock.current;
       if (c.rest > 0) {
         const used = Math.min(c.rest, dt);

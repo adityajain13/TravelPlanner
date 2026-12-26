@@ -16,6 +16,50 @@ const TYPE_WORDS: [StopType, RegExp][] = [
 ];
 const typeOf = (i: SnapItem, sight: boolean): StopType => (sight ? "sight" : (TYPE_WORDS.find(([, re]) => re.test(i.category || i.name))?.[0] ?? "shop"));
 
+/** A booking with a spot on the map: where you slept, ate or had a ticket for. */
+export interface LapseBooking {
+  id: string;
+  type: string;
+  title: string;
+  startDate?: string;
+  startTime?: string;
+  endDate?: string;
+  lat?: number;
+  lng?: number;
+}
+
+type Entry = SnapItem & { date: string; color: string; lng: number; lat: number; as?: StopType };
+
+const ll = (p: { lng: number; lat: number }): Pt => [p.lng, p.lat];
+const sameSpot = (a: { lng: number; lat: number }, b: { lng: number; lat: number }, km = 0.15) => distanceKm(ll(a), ll(b)) < km;
+
+/** Adds the day's booked visits and meals between its stops, and the hotel you went back to at the end. */
+function withBookings(day: Entry[], date: string, color: string, bookings: LapseBooking[], saved: Map<string, Pt[]>, typeFor: (i: Entry) => StopType): Entry[] {
+  const out = [...day];
+  const entry = (b: LapseBooking, as: StopType): Entry => ({ id: `res:${b.id}:${date}`, kind: "place", name: b.title, section: `day:${date}`, order: "", startTime: b.startTime, lat: b.lat!, lng: b.lng!, date, color, as });
+  const pinned = bookings.filter((b) => b.lat != null && b.lng != null && b.startDate);
+  for (const b of pinned.filter((x) => (x.type === "restaurant" || x.type === "other") && x.startDate === date).sort((x, y) => (x.startTime ?? "").localeCompare(y.startTime ?? ""))) {
+    const e = entry(b, b.type === "restaurant" ? "food" : "sight");
+    // On the day as a stop too, or a ticket each for the two of you. A shop in the same building is something else
+    if (out.some((x) => sameSpot(x, e) && (typeFor(x) === e.as || x.name.toLowerCase() === e.name.toLowerCase()))) continue;
+    // The plan routes a day through its bookings, so the saved routes tell where it goes; else its time does
+    let best = 0;
+    let slot = -1;
+    for (let n = 0; n <= out.length; n++) {
+      const score = (n > 0 && saved.has(pathKey(ll(out[n - 1]), ll(e))) ? 1 : 0) + (n < out.length && saved.has(pathKey(ll(e), ll(out[n]))) ? 1 : 0);
+      if (score > best) (best = score), (slot = n);
+    }
+    if (slot < 0) slot = e.startTime ? out.findIndex((x) => !!x.startTime && x.startTime > e.startTime!) : -1;
+    out.splice(slot < 0 ? out.length : slot, 0, e);
+  }
+  const hotel = pinned.find((b) => b.type === "lodging" && b.startDate! <= date && (b.endDate ?? b.startDate!) > date && !isHome(b.title));
+  if (hotel) {
+    const e = entry(hotel, "bed");
+    if (!out.length || !sameSpot(out[out.length - 1], e)) out.push(e);
+  }
+  return out;
+}
+
 /** One pin of the replay, in the order you went. */
 export interface LapseStop {
   id: string;
@@ -62,22 +106,26 @@ function wayBetween(a: Pt, b: Pt, saved: Map<string, Pt[]>): Pt[] | null {
 }
 
 /**
- * The trip's stops in order; with `sightsOnly` the rest are dots on the side. Homes are left out: a replay is something
+ * The trip's stops in order, bookings and each night's hotel included; with `sightsOnly` the rest are dots on the side. Homes are left out: a replay is something
  * you show people. `passing`: navigation points, which the route goes through without a pin.
  */
-export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<string, string>, saved: Map<string, Pt[]> = new Map(), o: { sightsOnly?: boolean; passing?: Set<string> } = {}): LapseStop[] {
+export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<string, string>, saved: Map<string, Pt[]> = new Map(), o: { sightsOnly?: boolean; passing?: Set<string>; bookings?: LapseBooking[] } = {}): LapseStop[] {
   const told = new Map(story.days.flatMap((d) => d.stops).map((s) => [s.item.id, s]));
   const dates = story.days.map((d) => d.date);
   const start = trip.startDate ? Date.parse(trip.startDate) : NaN;
-  const all: (SnapItem & { date: string; color: string; lng: number; lat: number })[] = [];
+  const isSight = (i: Entry) => i.as === "sight" || told.has(i.id);
+  const typeFor = (i: Entry) => i.as ?? typeOf(i, isSight(i));
+  const all: Entry[] = [];
   for (const date of dates) {
     const n = Number.isNaN(start) ? dates.indexOf(date) : Math.round((Date.parse(date) - start) / 86_400_000);
     const color = dayColor(Math.max(0, n), date, colors);
+    const day: Entry[] = [];
     for (const i of trip.items.filter((x) => x.section === `day:${date}`).sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0)))
-      if (i.kind === "place" && i.lat != null && i.lng != null && !isHome(i.name, i.category)) all.push({ ...i, lng: i.lng, lat: i.lat, date, color });
+      if (i.kind === "place" && i.lat != null && i.lng != null && !isHome(i.name, i.category)) day.push({ ...i, lng: i.lng, lat: i.lat, date, color });
+    all.push(...withBookings(day, date, color, o.bookings ?? [], saved, typeFor));
   }
 
-  const anySight = all.some((i) => told.has(i.id));
+  const anySight = all.some(isSight);
   const out: LapseStop[] = [];
   let dots: LapseStop["dots"] = [];
   let path: Pt[] = [];
@@ -95,12 +143,12 @@ export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<str
     if (o.passing?.has(i.id)) continue;
     const last = out[out.length - 1];
     // Left the hotel and came straight back, or two stops in one building: nowhere to travel to
-    if (last && !told.has(i.id) && distanceKm([last.lng, last.lat], here) < 0.05 && !path.length) continue;
-    if (o.sightsOnly && anySight && !told.has(i.id)) {
+    if (last && !isSight(i) && distanceKm([last.lng, last.lat], here) < 0.05 && !path.length) continue;
+    if (o.sightsOnly && anySight && !isSight(i)) {
       dots.push({ lng: i.lng, lat: i.lat, color: i.color });
       continue;
     }
-    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, type: typeOf(i, told.has(i.id)), dots, path, guess, from: told.get(i.id)?.from });
+    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, type: typeFor(i), dots, path, guess, from: told.get(i.id)?.from });
     dots = [];
     path = [];
     guess = false;

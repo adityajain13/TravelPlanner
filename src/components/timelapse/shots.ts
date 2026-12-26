@@ -22,8 +22,12 @@ export interface Shot {
 
 /** Zoom at a stop: a neighbourhood, with the next few streets around it. */
 const STOP_ZOOM = 14;
-/** Screen speed along a route. Longer ways pull the camera out instead of rushing it. */
-const PX_PER_S = 200;
+/** Screen speed along a route, at most, whatever the zoom. Long ways pull the camera out instead of rushing it. */
+const PX_PER_S = 260;
+/** How fast the camera pulls out and comes back in, on average (zoom levels a second). */
+const LEVELS_PER_S = 1.2;
+/** The camera takes corners wide, averaging the route this far (px) either side of the traveller. */
+const CALM_PX = 80;
 /** The map has no more detail than this in the replay: closer in, these tiles are drawn larger. Keeps the download small. */
 export const TILE_ZOOM = 12;
 
@@ -32,7 +36,6 @@ const toLngLat = ([x, y]: Pt): Pt => [x * 360 - 180, (Math.atan(Math.sinh(Math.P
 /** Sets off and arrives gently. */
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
-const EARTH_KM = 40075;
 
 /** Frames all of the points. */
 function fit(points: Pt[], W: number, H: number): Camera {
@@ -58,51 +61,97 @@ function zoomShot(a: Camera, b: Camera, ms: number): Shot {
   };
 }
 
-const STEPS = 400;
+/** How a ride is paced: out to `cruise`, along, and back in, never faster on screen than PX_PER_S. `u`: distance covered, 0 to 1. */
+interface Pace {
+  s: number;
+  cruise: number;
+  zoom(t: number): number;
+  u(t: number): number;
+}
+const SLICES = 240;
+/** Distance covered (world units) while the camera pulls out to `cruise`, at PX_PER_S on screen and setting off gently. */
+function rampOut(cruise: number): { s: number; far: number } {
+  const s = Math.max(0.5, (STOP_ZOOM - cruise) / LEVELS_PER_S);
+  let far = 0;
+  for (let i = 0; i < 60; i++) {
+    const k = (i + 0.5) / 60;
+    far += ((PX_PER_S * smooth(Math.min(1, (k * s) / 0.5))) / (512 * 2 ** (STOP_ZOOM + (cruise - STOP_ZOOM) * smooth(k)))) * (s / 60);
+  }
+  return { s, far };
+}
+/** The quickest calm ride of this length: pulling out further covers ground faster, but takes time to do. */
+function paceFor(total: number, least: number): Pace {
+  let best = { s: Infinity, cruise: STOP_ZOOM, ramp: 0.5 };
+  for (let cruise = STOP_ZOOM; cruise >= 3; cruise -= 0.1) {
+    const r = rampOut(cruise);
+    const left = total - 2 * r.far;
+    if (left < 0) {
+      if (cruise === STOP_ZOOM) best = { s: 2 * r.s, cruise, ramp: r.s };
+      break;
+    }
+    const s = 2 * r.s + (left * 512 * 2 ** cruise) / PX_PER_S;
+    if (s < best.s) best = { s, cruise, ramp: r.s };
+  }
+  // A few steps down the road: slower, not a blink
+  const s = Math.max(least, best.s);
+  const ramp = best.ramp / best.s;
+  const zoom = (t: number) => STOP_ZOOM + (best.cruise - STOP_ZOOM) * smooth(clamp(Math.min(t, 1 - t) / ramp, 0, 1));
+  // Same speed on screen throughout means more ground the further out the camera is
+  const done = [0];
+  for (let i = 0; i < SLICES; i++) {
+    const t = (i + 0.5) / SLICES;
+    done.push(done[i] + smooth(clamp((Math.min(t, 1 - t) * best.s) / 0.5, 0, 1)) / 2 ** zoom(t));
+  }
+  const u = (t: number) => {
+    const i = Math.min(SLICES - 1, Math.floor(t * SLICES));
+    return (done[i] + (done[i + 1] - done[i]) * (t * SLICES - i)) / done[SLICES];
+  };
+  return { s, cruise: best.cruise, zoom, u };
+}
 
 /** Riding along the route, camera on the traveller. */
 function rideShot(path: Pt[], brief: boolean): Shot {
   const w = path.map(toWorld);
+  // Distance to each point, and the sum of positions up to it (for averaging any stretch in one step)
   const at = [0];
-  for (let i = 1; i < w.length; i++) at.push(at[i - 1] + Math.hypot(w[i][0] - w[i - 1][0], w[i][1] - w[i - 1][1]));
-  const total = at[at.length - 1] || 1e-12;
-  const cosLat = Math.cos((path[0][1] * Math.PI) / 180);
-  const km = total * EARTH_KM * cosLat;
-  const ms = 1000 * clamp((brief ? 0.7 : 2.2) + (brief ? 0.8 : 0.95) * Math.log2(1 + km / 2), 0.9, 11);
-
-  // Evenly spaced points along it
-  const even: Pt[] = [];
-  for (let n = 0, i = 1; n <= STEPS; n++) {
-    const d = (n / STEPS) * total;
-    while (i < w.length - 1 && at[i] < d) i++;
-    const k = clamp((d - at[i - 1]) / (at[i] - at[i - 1] || 1), 0, 1);
-    even.push([w[i - 1][0] + (w[i][0] - w[i - 1][0]) * k, w[i - 1][1] + (w[i][1] - w[i - 1][1]) * k]);
+  const sum: Pt[] = [[0, 0]];
+  for (let i = 1; i < w.length; i++) {
+    const d = Math.hypot(w[i][0] - w[i - 1][0], w[i][1] - w[i - 1][1]);
+    at.push(at[i - 1] + d);
+    sum.push([sum[i - 1][0] + (d * (w[i][0] + w[i - 1][0])) / 2, sum[i - 1][1] + (d * (w[i][1] + w[i - 1][1])) / 2]);
   }
-  // The camera takes the corners wide, so a winding street doesn't shake it: each point averaged with its neighbours,
-  // fewer of them towards the ends so it still starts and stops exactly on the pins
-  const calm = even.map((_, n): Pt => {
-    const r = Math.min(28, n, STEPS - n);
-    let x = 0;
-    let y = 0;
-    for (let j = n - r; j <= n + r; j++) (x += even[j][0]), (y += even[j][1]);
-    return [x / (2 * r + 1), y / (2 * r + 1)];
-  });
-  const pick = (pts: Pt[], u: number): Pt => {
-    const n = Math.min(STEPS - 1, Math.floor(u * STEPS));
-    const k = u * STEPS - n;
-    return [pts[n][0] + (pts[n + 1][0] - pts[n][0]) * k, pts[n][1] + (pts[n + 1][1] - pts[n][1]) * k];
+  const total = at[at.length - 1] || 1e-12;
+  /** The stretch of road at distance `d`, and the spot itself. */
+  const find = (d: number): { i: number; p: Pt } => {
+    let lo = 1;
+    let hi = w.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (at[mid] < d) lo = mid + 1;
+      else hi = mid;
+    }
+    const k = clamp((d - at[lo - 1]) / (at[lo] - at[lo - 1] || 1), 0, 1);
+    return { i: lo, p: [w[lo - 1][0] + (w[lo][0] - w[lo - 1][0]) * k, w[lo - 1][1] + (w[lo][1] - w[lo - 1][1]) * k] };
   };
-
-  // Never further out than it can get to calmly, except on a flight
-  const calmest = km > 800 ? 3 : STOP_ZOOM - (ms / 1000) * 0.42;
-  const cruise = clamp(Math.log2((PX_PER_S * ms) / 1000 / total / 512), calmest, STOP_ZOOM);
-  // Out on the way there, in towards the end
-  const out = (t: number) => smooth(clamp(Math.min(t, 1 - t) / 0.42, 0, 1));
+  const sumTo = (d: number): Pt => {
+    const { i, p } = find(d);
+    const e = d - at[i - 1];
+    return [sum[i - 1][0] + (e * (p[0] + w[i - 1][0])) / 2, sum[i - 1][1] + (e * (p[1] + w[i - 1][1])) / 2];
+  };
+  const pace = paceFor(total, brief ? 0.9 : 2.2);
   return {
-    ms,
-    progress: smooth,
-    head: (t) => toLngLat(pick(even, smooth(t))),
-    camera: (t) => ({ center: toLngLat(pick(calm, smooth(t))), zoom: STOP_ZOOM + (cruise - STOP_ZOOM) * out(t) }),
+    ms: pace.s * 1000,
+    progress: pace.u,
+    head: (t) => toLngLat(find(pace.u(t) * total).p),
+    camera(t) {
+      const zoom = pace.zoom(t);
+      const d = pace.u(t) * total;
+      // Measured on screen, so the traveller never leaves the middle; nothing at the ends, which are exactly the pins
+      const r = Math.min(CALM_PX / (512 * 2 ** zoom), d, total - d);
+      if (r < total * 1e-6) return { center: toLngLat(find(d).p), zoom };
+      const [a, b] = [sumTo(d - r), sumTo(d + r)];
+      return { center: toLngLat([(b[0] - a[0]) / (2 * r), (b[1] - a[1]) / (2 * r)]), zoom };
+    },
   };
 }
 
@@ -114,9 +163,9 @@ export function planShots(stops: LapseStop[], W: number, H: number): Shot[] {
   if (!stops.length) return [];
   const all = wholeTrip(stops, W, H);
   return [
-    zoomShot(all, stopCamera(stops[0]), 5500),
+    zoomShot(all, stopCamera(stops[0]), 7000),
     ...stops.slice(1).map((s, i) => rideShot([[stops[i].lng, stops[i].lat], ...s.path, [s.lng, s.lat]], s.type !== "sight")),
-    zoomShot(stopCamera(stops[stops.length - 1]), all, 5500),
+    zoomShot(stopCamera(stops[stops.length - 1]), all, 7000),
   ];
 }
 

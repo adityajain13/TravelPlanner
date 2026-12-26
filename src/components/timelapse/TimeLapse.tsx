@@ -65,7 +65,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   const facts = useMemo(
     () =>
       new Map(
-        trip.items.map((i) => [i.id, { group: (i as { groupOverride?: string }).groupOverride, priced: !!i.google?.priceLevel, passing: !!i.waypoint || !!i.restAt }]),
+        trip.items.map((i) => [i.id, { group: (i as { groupOverride?: string }).groupOverride, priced: !!i.google?.priceLevel, passing: !!i.waypoint || !!i.restAt, waypoint: !!i.waypoint }]),
       ),
     [trip.items],
   );
@@ -73,8 +73,8 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   const story: Story | null = useMemo(() => (after ? tellStory(before ?? after, after, facts, cities) : null), [before, after, facts, cities]);
   const [sightsOnly, setSightsOnly] = useState(false);
   const fresh = useMemo(
-    () => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly, passing: new Set([...facts].filter(([, f]) => f.passing).map(([id]) => id)) }) : []),
-    [after, story, trip.meta.dayColors, doc, tick, sightsOnly, facts],
+    () => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly, passing: new Set([...facts].filter(([, f]) => f.waypoint).map(([id]) => id)), bookings: trip.reservations }) : []),
+    [after, story, trip.meta.dayColors, trip.reservations, doc, tick, sightsOnly, facts],
   );
   const hasBoth = !!story?.days.some((d) => d.stops.length) && !!story?.days.some((d) => d.others.length);
 
