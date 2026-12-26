@@ -21,7 +21,7 @@ export interface Shot {
 }
 
 /** Zoom at a stop: a neighbourhood, with the next few streets around it. */
-const STOP_ZOOM = 13.3;
+const STOP_ZOOM = 14;
 /** Screen speed along a route. Longer ways pull the camera out instead of rushing it. */
 const PX_PER_S = 200;
 /** The map has no more detail than this in the replay: closer in, these tiles are drawn larger. Keeps the download small. */
@@ -61,14 +61,14 @@ function zoomShot(a: Camera, b: Camera, ms: number): Shot {
 const STEPS = 400;
 
 /** Riding along the route, camera on the traveller. */
-function rideShot(path: Pt[]): Shot {
+function rideShot(path: Pt[], brief: boolean): Shot {
   const w = path.map(toWorld);
   const at = [0];
   for (let i = 1; i < w.length; i++) at.push(at[i - 1] + Math.hypot(w[i][0] - w[i - 1][0], w[i][1] - w[i - 1][1]));
   const total = at[at.length - 1] || 1e-12;
   const cosLat = Math.cos((path[0][1] * Math.PI) / 180);
   const km = total * EARTH_KM * cosLat;
-  const ms = 1000 * clamp(2.4 + 0.95 * Math.log2(1 + km / 2), 2.6, 11);
+  const ms = 1000 * clamp((brief ? 0.7 : 2.2) + (brief ? 0.8 : 0.95) * Math.log2(1 + km / 2), 0.9, 11);
 
   // Evenly spaced points along it
   const even: Pt[] = [];
@@ -115,7 +115,7 @@ export function planShots(stops: LapseStop[], W: number, H: number): Shot[] {
   const all = wholeTrip(stops, W, H);
   return [
     zoomShot(all, stopCamera(stops[0]), 5500),
-    ...stops.slice(1).map((s, i) => rideShot([[stops[i].lng, stops[i].lat], ...s.path, [s.lng, s.lat]])),
+    ...stops.slice(1).map((s, i) => rideShot([[stops[i].lng, stops[i].lat], ...s.path, [s.lng, s.lat]], s.type !== "sight")),
     zoomShot(stopCamera(stops[stops.length - 1]), all, 5500),
   ];
 }

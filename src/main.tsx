@@ -14,6 +14,7 @@ import { RouteError, reloadOnce } from "./components/RouteError";
 import { openAtHome } from "./lib/native";
 import { installPointerEffects } from "./components/motion";
 import { GlobeSpinner } from "./components/Logo";
+import { UpdateNotice } from "./components/UpdateNotice";
 
 openAtHome(import.meta.env.BASE_URL);
 
@@ -57,6 +58,7 @@ const router = createBrowserRouter(
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <UpdateNotice />
     <SessionProvider>
       <RouterProvider router={router} />
       <ConfirmHost />

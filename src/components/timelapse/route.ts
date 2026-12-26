@@ -7,6 +7,15 @@ import type { Story } from "./story";
 
 type Pt = [number, number]; // [lng, lat]
 
+export type StopType = "sight" | "food" | "shop" | "bed" | "transit";
+
+const TYPE_WORDS: [StopType, RegExp][] = [
+  ["bed", /hotel|hostel|lodging|villa|ryokan|guest ?house|apartment|resort|\binn\b/i],
+  ["food", /restaurant|caf[eé]|coffee|\bbar\b|\bpub\b|baker|ramen|sushi|food|juice|confection|diner|pizza|\btea\b|dessert|ice cream|izakaya|bistro|brewery|steak|burger/i],
+  ["transit", /station|airport|terminal|\bstop\b|parking|rental|\bgas\b|fuel|toll|transit|ferry/i],
+];
+const typeOf = (i: SnapItem, sight: boolean): StopType => (sight ? "sight" : (TYPE_WORDS.find(([, re]) => re.test(i.category || i.name))?.[0] ?? "shop"));
+
 /** One pin of the replay, in the order you went. */
 export interface LapseStop {
   id: string;
@@ -15,7 +24,9 @@ export interface LapseStop {
   lat: number;
   date: string;
   color: string;
-  /** Food, shops, stations and beds since the pin before: faint dots that come along with this one. */
+  /** What it is. Sights get a bigger pin and more time than the rest. */
+  type: StopType;
+  /** With sights only: food, shops, stations and beds since the pin before, as faint dots. */
   dots: { lng: number; lat: number; color: string }[];
   /** The way here from the pin before, along the trip's saved roads and tracks. Empty for the first. */
   path: Pt[];
@@ -51,10 +62,10 @@ function wayBetween(a: Pt, b: Pt, saved: Map<string, Pt[]>): Pt[] | null {
 }
 
 /**
- * The trip's sights in order, with everything else as dots on the side. Homes are left out: a replay is something you
- * show people. A trip without sights plays its other stops.
+ * The trip's stops in order; with `sightsOnly` the rest are dots on the side. Homes are left out: a replay is something
+ * you show people. `passing`: navigation points, which the route goes through without a pin.
  */
-export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<string, string>, saved: Map<string, Pt[]> = new Map()): LapseStop[] {
+export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<string, string>, saved: Map<string, Pt[]> = new Map(), o: { sightsOnly?: boolean; passing?: Set<string> } = {}): LapseStop[] {
   const told = new Map(story.days.flatMap((d) => d.stops).map((s) => [s.item.id, s]));
   const dates = story.days.map((d) => d.date);
   const start = trip.startDate ? Date.parse(trip.startDate) : NaN;
@@ -81,11 +92,15 @@ export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<str
       path.push(...(way ?? [prev, here]));
     }
     prev = here;
-    if (anySight && !told.has(i.id)) {
+    if (o.passing?.has(i.id)) continue;
+    const last = out[out.length - 1];
+    // Left the hotel and came straight back, or two stops in one building: nowhere to travel to
+    if (last && !told.has(i.id) && distanceKm([last.lng, last.lat], here) < 0.05 && !path.length) continue;
+    if (o.sightsOnly && anySight && !told.has(i.id)) {
       dots.push({ lng: i.lng, lat: i.lat, color: i.color });
       continue;
     }
-    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, dots, path, guess, from: told.get(i.id)?.from });
+    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, type: typeOf(i, told.has(i.id)), dots, path, guess, from: told.get(i.id)?.from });
     dots = [];
     path = [];
     guess = false;

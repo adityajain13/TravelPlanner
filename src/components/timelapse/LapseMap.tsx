@@ -5,13 +5,15 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { Feature, FeatureCollection } from "geojson";
 import { buildStyle, PROTOMAPS_KEY } from "../../lib/mapStyle";
 import { isDark, useTheme } from "../../lib/theme";
-import type { LapseStop } from "./route";
+import type { LapseStop, StopType } from "./route";
 import { planShots, stopCamera, TILE_ZOOM, tilesFor, wholeTrip, type Camera, type Shot } from "./shots";
 
 maplibregl.setWorkerUrl(workerUrl);
 
-/** How long the replay rests on a stop: time to read its name. */
-const REST_MS = 1500;
+/** How long the replay rests on a stop: a moment for a konbini, time to look for a sight. */
+const restMs = (s: LapseStop | undefined) => (s?.type === "sight" ? 1600 : 500);
+/** A name stays up a little into the next ride. */
+const TAG_MS = 800;
 /** The map is drawn this much past the screen's edges (px), so what comes into view is already there. */
 const OVERSCAN = 120;
 
@@ -62,9 +64,24 @@ function drawn(stops: LapseStop[], n: number): FeatureCollection {
     const s = stops[i];
     if (i) features.push(wayTo(stops, i));
     for (const d of s.dots) features.push({ type: "Feature", properties: { kind: "dot", color: d.color }, geometry: { type: "Point", coordinates: [d.lng, d.lat] } });
-    features.push({ type: "Feature", properties: { kind: "pin", color: s.color, now: i === n - 1, order: i }, geometry: { type: "Point", coordinates: [s.lng, s.lat] } });
+    features.push({ type: "Feature", properties: { kind: "pin", color: s.color, size: (s.type === "sight" ? 7 : 4.5) + (i === n - 1 ? 3 : 0), order: s.type === "sight" ? i + 1000 : i }, geometry: { type: "Point", coordinates: [s.lng, s.lat] } });
   }
   return { type: "FeatureCollection", features };
+}
+
+const ICONS: Record<StopType, string> = {
+  sight: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z",
+  food: "M7 3v7a2.5 2.5 0 0 1-5 0V3M4.5 12.5V21M17 21v-7h-3V7c0-2.5 1.5-4 3-4z",
+  shop: "M5 8h14l1 13H4zM8.5 8V6.5a3.5 3.5 0 0 1 7 0V8",
+  bed: "M3 19v-13M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-8v6M6.5 12.5h.01",
+  transit: "M6 4h12v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM6 11h12M9 14h.01M15 14h.01M8.5 17L6.5 21M15.5 17l2 4",
+};
+function tagFor(s: LapseStop): HTMLElement {
+  const node = document.createElement("div");
+  node.className = s.type === "sight" ? "lapse-tag" : "lapse-tag lapse-tag-small";
+  node.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[s.type]}"/></svg><span></span>`;
+  node.lastElementChild!.textContent = s.name.split("\n")[0];
+  return node;
 }
 
 interface Props {
@@ -168,7 +185,7 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
         source: "lapse",
         filter: kind("pin"),
         layout: { "circle-sort-key": ["get", "order"] },
-        paint: { "circle-color": ["get", "color"], "circle-radius": ["case", ["get", "now"], 10, 6.5], "circle-stroke-color": dark ? "#0b0f0d" : "#ffffff", "circle-stroke-width": 2.5 },
+        paint: { "circle-color": ["get", "color"], "circle-radius": ["get", "size"], "circle-stroke-color": dark ? "#0b0f0d" : "#ffffff", "circle-stroke-width": 2.5 },
       });
       // Fonts and labels too, though they can't hold it up for long
       await Promise.race([new Promise<void>((r) => map!.once("idle", () => r())), new Promise<void>((r) => setTimeout(r, 4000))]);
@@ -204,7 +221,7 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
     head.current?.remove();
     head.current = null;
     if (!arrived) {
-      clock.current = { at, ms: 0, rest: at ? REST_MS : 600 };
+      clock.current = { at, ms: 0, rest: at ? restMs(stops[at - 1]) : 600 };
       const cam: Camera = at > 0 && at <= stops.length ? stopCamera(stops[at - 1]) : wholeTrip(stops, size!.W - OVERSCAN * 2, size!.H - OVERSCAN * 2);
       map.jumpTo(cam);
     }
@@ -216,13 +233,10 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
         map.setPaintProperty("lapse-live", "line-color", "rgba(0,0,0,0)");
         live.setData(at > 0 && at < stops.length ? { type: "FeatureCollection", features: [wayTo(stops, at)] } : NOTHING);
       },
-      arrived ? 350 : 0,
+      arrived ? 250 / speed : 0,
     );
     if (n && at <= stops.length) {
-      const node = document.createElement("div");
-      node.className = "lapse-tag";
-      node.textContent = stops[n - 1].name.split("\n")[0];
-      tag.current = new maplibregl.Marker({ element: node, anchor: "bottom", offset: [0, -16] }).setLngLat([stops[n - 1].lng, stops[n - 1].lat]).addTo(map);
+      tag.current = new maplibregl.Marker({ element: tagFor(stops[n - 1]), anchor: "bottom", offset: [0, -16] }).setLngLat([stops[n - 1].lng, stops[n - 1].lat]).addTo(map);
     }
     return () => {
       clearTimeout(swap);
@@ -251,9 +265,9 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
         dt -= used;
       }
       if (c.rest <= 0) {
-        if (!c.ms) tag.current?.remove();
         c.ms = reducedMotion() ? shot.ms : Math.min(shot.ms, c.ms + dt);
         const t = c.ms / shot.ms;
+        if (c.ms > Math.min(TAG_MS, shot.ms * 0.6)) tag.current?.remove();
         map.jumpTo(shot.camera(t));
         if (shot.progress && shot.head && s) {
           const p = shot.progress(t);
@@ -267,7 +281,7 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
           } else head.current.setLngLat(shot.head(t));
         }
         if (t >= 1) {
-          clock.current = { at: at + 1, ms: 0, rest: REST_MS };
+          clock.current = { at: at + 1, ms: 0, rest: restMs(stops[at]) };
           return calls.current.onAt(at + 1);
         }
       }

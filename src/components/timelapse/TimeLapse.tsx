@@ -71,7 +71,12 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   );
   // With no plan saved before the trip there's nothing to compare, but the map still plays
   const story: Story | null = useMemo(() => (after ? tellStory(before ?? after, after, facts, cities) : null), [before, after, facts, cities]);
-  const fresh = useMemo(() => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc)) : []), [after, story, trip.meta.dayColors, doc, tick]);
+  const [sightsOnly, setSightsOnly] = useState(false);
+  const fresh = useMemo(
+    () => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly, passing: new Set([...facts].filter(([, f]) => f.passing).map(([id]) => id)) }) : []),
+    [after, story, trip.meta.dayColors, doc, tick, sightsOnly, facts],
+  );
+  const hasBoth = !!story?.days.some((d) => d.stops.length) && !!story?.days.some((d) => d.others.length);
 
   const [view, setView] = useState<"map" | "changes">("map");
   // How many stops have landed; one more than there are is the end, over the whole trip
@@ -157,6 +162,20 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
                 <EmptyState art="compass" title="No pins to play">Stops with a place on the map show up here.</EmptyState>
               </div>
             )}
+            {hasBoth && (
+              <button
+                aria-pressed={sightsOnly}
+                onClick={() => {
+                  setSightsOnly(!sightsOnly);
+                  setLoaded(false);
+                  setAt(0);
+                  setPlaying(true);
+                }}
+                className={`absolute top-3 right-3 z-10 rounded-full px-3 py-2 text-[13px] font-semibold backdrop-blur ${sightsOnly ? "bg-accent text-on-accent" : "bg-bg/80 text-muted hover:text-fg"}`}
+              >
+                Sights only
+              </button>
+            )}
             {before && <ViewChips view={view} onPick={setView} className="absolute top-3 left-3 z-10 rounded-full bg-bg/80 p-1 backdrop-blur" />}
           </div>
           {stops.length > 0 && (
@@ -180,12 +199,11 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
                   </button>
                   <Caption cur={cur} done={done} stops={stops} days={story.days.length} cities={cities} L={L} />
                   <button
-                    onClick={() => setSpeed(speed === 1 ? 2 : 1)}
-                    aria-pressed={speed === 2}
-                    aria-label="Double speed"
-                    className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold tabular-nums ${speed === 2 ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted hover:text-fg"}`}
+                    onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}
+                    aria-label={`Speed ${speed}×, change`}
+                    className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold tabular-nums ${speed > 1 ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted hover:text-fg"}`}
                   >
-                    2×
+                    {speed}×
                   </button>
                 </div>
               </div>
@@ -271,12 +289,12 @@ function ViewChips({ view, onPick, className }: { view: "map" | "changes"; onPic
 
 /** Under the map: the day and city, and the sight that just landed. At the end, the trip in one line. */
 function Caption({ cur, done, stops, days, cities, L }: { cur?: LapseStop; done: boolean; stops: LapseStop[]; days: number; cities: CityHit[]; L: Labels }) {
-  const sights = new Set(stops.map((s) => s.name)).size;
+  const sights = new Set(stops.filter((s) => s.type === "sight").map((s) => s.name)).size;
   const city = cur && cityOf(cur.lat, cur.lng, cities)?.name;
   const [top, main] = !cur
     ? ["The whole trip", "Stop by stop"]
     : done
-      ? ["That was the trip", [`${sights} ${sights === 1 ? "place" : "places"}`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")]
+      ? ["That was the trip", [sights > 0 && `${sights} ${sights === 1 ? "sight" : "sights"}`, stops.some((s) => s.type !== "sight") && `${stops.length} stops`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")]
       : [[L.dayTitle(cur.date), city].filter(Boolean).join(" · "), cur.name];
   return (
     <div aria-live="polite" className="min-w-0 flex-1">

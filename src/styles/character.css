@@ -36,6 +36,9 @@
 
 /* Time-lapse map: the name over the sight that just landed */
 .lapse-tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   max-width: min(240px, 60vw);
   overflow: hidden;
   padding: 5px 11px;
@@ -64,4 +67,22 @@
   background: var(--c);
   box-shadow: 0 0 0 7px color-mix(in srgb, var(--c) 30%, transparent), 0 1px 6px rgb(0 0 0 / 0.45);
   pointer-events: none;
+}
+
+.lapse-tag svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.lapse-tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Food, shops, beds and stations: quieter than a sight */
+.lapse-tag-small {
+  padding: 4px 9px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--fg);
+  font-size: 12px;
+  box-shadow: 0 0 0 1px var(--line);
 }
