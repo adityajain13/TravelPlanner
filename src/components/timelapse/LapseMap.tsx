@@ -6,18 +6,16 @@ import type { Feature, FeatureCollection } from "geojson";
 import { buildStyle, PROTOMAPS_KEY } from "../../lib/mapStyle";
 import { isDark, useTheme } from "../../lib/theme";
 import type { LapseStop, StopType } from "./route";
-import { planShots, stopCamera, TILE_ZOOM, tilesFor, wholeTrip, type Camera, type Shot } from "./shots";
+import { opening, OVERSCAN, planShots, stopCamera, TILE_ZOOM, tilesFor, unwrap, wholeTrip, type Camera, type Shot } from "./shots";
 
 maplibregl.setWorkerUrl(workerUrl);
 
 /** How long the replay rests on a stop: a moment for a konbini, time to look for a sight. */
-const restMs = (s: LapseStop | undefined) => (s?.type === "sight" ? 1600 : s?.type === "bed" ? 900 : 500);
+const restMs = (s: LapseStop | undefined) => (s?.type === "sight" ? 1600 : s?.type === "bed" || s?.type === "flight" ? 900 : 500);
 /** While the map is still drawing what just came into view, the replay eases down to this share of its speed. */
 const WAITING = 0.12;
 /** A name stays up a little into the next ride. */
 const TAG_MS = 800;
-/** The map is drawn this much past the screen's edges (px), so what comes into view is already there. */
-const OVERSCAN = 120;
 
 const reducedMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -56,7 +54,7 @@ function lapseStyle(theme: Parameters<typeof buildStyle>[0]): maplibregl.StyleSp
 /* ---- What's drawn ---- */
 
 const NOTHING: FeatureCollection = { type: "FeatureCollection", features: [] };
-const wayOf = (stops: LapseStop[], i: number): [number, number][] => [[stops[i - 1].lng, stops[i - 1].lat], ...stops[i].path, [stops[i].lng, stops[i].lat]];
+const wayOf = (stops: LapseStop[], i: number): [number, number][] => unwrap([[stops[i - 1].lng, stops[i - 1].lat], ...stops[i].path, [stops[i].lng, stops[i].lat]]);
 const wayTo = (stops: LapseStop[], i: number): Feature => ({ type: "Feature", properties: { kind: "way", color: stops[i].color, guess: stops[i].guess }, geometry: { type: "LineString", coordinates: wayOf(stops, i) } });
 
 /** The first `n` stops as pins, with the ways between them. */
@@ -76,6 +74,7 @@ const ICONS: Record<StopType, string> = {
   food: "M7 3v7a2.5 2.5 0 0 1-5 0V3M4.5 12.5V21M17 21v-7h-3V7c0-2.5 1.5-4 3-4z",
   shop: "M5 8h14l1 13H4zM8.5 8V6.5a3.5 3.5 0 0 1 7 0V8",
   bed: "M3 19v-13M3 16h18v3M21 16v-3a3 3 0 0 0-3-3h-8v6M6.5 12.5h.01",
+  flight: "M10.5 9V4.5a1.5 1.5 0 0 1 3 0V9l7.5 5v2l-7.5-2.3V18l2 1.5V21L12 20l-3.5 1v-1.5l2-1.5v-4.3L3 16v-2z",
   transit: "M6 4h12v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM6 11h12M9 14h.01M15 14h.01M8.5 17L6.5 21M15.5 17l2 4",
 };
 function tagFor(s: LapseStop): HTMLElement {
@@ -162,7 +161,7 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
       map = new maplibregl.Map({
         container: el.current,
         style: PROTOMAPS_KEY ? lapseStyle(theme) : `https://tiles.openfreemap.org/styles/${dark ? "dark" : "positron"}`,
-        ...wholeTrip(stops, size.W - OVERSCAN * 2, size.H - OVERSCAN * 2),
+        ...opening(stops, size.W - OVERSCAN * 2, size.H - OVERSCAN * 2),
         attributionControl: false,
         fadeDuration: 0,
         maxTileCacheSize: 300,
@@ -224,7 +223,7 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
     head.current = null;
     if (!arrived) {
       clock.current = { at, ms: 0, rest: at ? restMs(stops[at - 1]) : 600 };
-      const cam: Camera = at > 0 && at <= stops.length ? stopCamera(stops[at - 1]) : wholeTrip(stops, size!.W - OVERSCAN * 2, size!.H - OVERSCAN * 2);
+      const cam: Camera = at > 0 && at <= stops.length ? stopCamera(stops[at - 1]) : (at ? wholeTrip : opening)(stops, size!.W - OVERSCAN * 2, size!.H - OVERSCAN * 2);
       map.jumpTo(cam);
     }
     // The next way, laid down out of sight; the one just travelled is part of the drawing by now

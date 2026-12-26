@@ -10,8 +10,9 @@ import { dtf } from "../../lib/intl";
 import { askConfirm } from "../ConfirmDialog";
 import { cityOf, tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
 import { makeLabels, storyLines, tellStory, type Labels, type Story, type StoryDay, type StoryStop } from "./story";
-import { lapseStops, type LapseStop } from "./route";
+import { lapseStops, type LapseFlight, type LapseStop } from "./route";
 import { savedPaths } from "../../lib/routing";
+import { airportsNow, flightAirports, flightArc, flightInstant, loadAirports } from "../../lib/airports";
 import { Chips } from "../Pickers";
 import { EmptyState } from "../EmptyState";
 
@@ -71,10 +72,28 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   );
   // With no plan saved before the trip there's nothing to compare, but the map still plays
   const story: Story | null = useMemo(() => (after ? tellStory(before ?? after, after, facts, cities) : null), [before, after, facts, cities]);
+  // Airports are looked up in a table that loads on its own; the map waits for it (a trip without flights doesn't need it)
+  const [airports, setAirports] = useState(airportsNow);
+  const [noAirports, setNoAirports] = useState(false);
+  const flies = trip.reservations.some((r) => r.type === "flight");
+  useEffect(() => {
+    if (flies && !airports) loadAirports().then((db) => setAirports(db), () => setNoAirports(true));
+  }, [flies, airports]);
+  const flights = useMemo(() => {
+    const out = new Map<string, LapseFlight>(); // one per flight, not per passenger
+    for (const r of airports ? trip.reservations : []) {
+      const ends = flightAirports(r, airports!);
+      if (!ends || !r.startDate) continue;
+      const [from, to] = ends;
+      const departs = flightInstant(r, "dep") ?? Date.parse(r.startDate);
+      out.set(`${from.code}>${to.code}@${r.startDate}`, { from, to, startDate: r.startDate, endDate: r.endDate ?? r.startDate, departs, arrives: Math.max(departs + 1, flightInstant(r, "arr") ?? 0), arc: flightArc(from, to) });
+    }
+    return [...out.values()];
+  }, [trip.reservations, airports]);
   const [sightsOnly, setSightsOnly] = useState(false);
   const fresh = useMemo(
-    () => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly, passing: new Set([...facts].filter(([, f]) => f.waypoint).map(([id]) => id)), bookings: trip.reservations }) : []),
-    [after, story, trip.meta.dayColors, trip.reservations, doc, tick, sightsOnly, facts],
+    () => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly, passing: new Set([...facts].filter(([, f]) => f.waypoint).map(([id]) => id)), bookings: trip.reservations, flights }) : []),
+    [after, story, trip.meta.dayColors, trip.reservations, flights, doc, tick, sightsOnly, facts],
   );
   const hasBoth = !!story?.days.some((d) => d.stops.length) && !!story?.days.some((d) => d.others.length);
 
@@ -153,7 +172,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
       {view === "map" && (
         <>
           <div className="relative min-h-0 flex-1">
-            {stops.length ? (
+            {flies && !airports && !noAirports ? null : stops.length ? (
               <Suspense fallback={null}>
                 <LapseMap stops={stops} at={at} playing={playing} speed={speed} onAt={setAt} onPause={() => setPlaying(false)} onLoaded={setLoaded} />
               </Suspense>
