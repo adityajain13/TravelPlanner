@@ -5,7 +5,7 @@ export function TimeLapseCard({ onOpen }: { onOpen: () => void }) {
   return (
     <Card title="Time-lapse">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[14px] text-muted">How the plan changed since before the trip</p>
+        <p className="text-[14px] text-muted">Your trip on a map, stop by stop</p>
         <button onClick={onOpen} className={ROW_BUTTON}>
           Open
         </button>

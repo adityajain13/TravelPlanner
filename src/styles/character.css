@@ -33,3 +33,24 @@
   0%, 100% { opacity: 0.45; }
   50% { opacity: 1; }
 }
+
+/* Time-lapse map: the name over the sight that just landed */
+.lapse-tag {
+  max-width: min(240px, 60vw);
+  overflow: hidden;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: lapse-tag 0.35s ease-out both;
+}
+@keyframes lapse-tag {
+  from {
+    opacity: 0;
+  }
+}

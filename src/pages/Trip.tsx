@@ -284,7 +284,8 @@ export function TripPage() {
       saveTripSnapshot(doc, snapshotFromHistory(doc, new Date(`${tripStart}T00:00`).getTime(), "before"));
     if (!snaps.after && today > tripEnd) snapshotTrip(doc, "after", false);
   }, [doc, synced, readOnly, tripStart, tripEnd]);
-  const hasBefore = !!doc && !!readSnapshots(doc).before;
+  // Something to play (two pinned stops) or a saved plan to compare with
+  const canLapse = (!!doc && !!readSnapshots(doc).before) || (state?.items.filter((i) => i.kind === "place" && i.lat != null && i.section.startsWith("day:")).length ?? 0) > 1;
   const openTimeLapse = () => {
     setShowOverview(false);
     setShowTimeLapse(true);
@@ -923,7 +924,7 @@ export function TripPage() {
               today={today}
               readOnly={!!readOnly}
               onGo={onTravelOverviewGo}
-              onTimeLapse={hasBefore ? openTimeLapse : undefined}
+              onTimeLapse={canLapse ? openTimeLapse : undefined}
             />
           </OverviewScreen>
         )}
@@ -1484,14 +1485,14 @@ export function TripPage() {
             today={today}
             readOnly={!!readOnly}
             onGo={onOverviewGo}
-            onTimeLapse={hasBefore ? openTimeLapse : undefined}
+            onTimeLapse={canLapse ? openTimeLapse : undefined}
           />
         </OverviewScreen>
       )}
       {showTimeLapse && doc && <TimeLapse tripId={id!} doc={doc} today={today} readOnly={!!readOnly} onClose={() => setShowTimeLapse(false)} onLog={() => (setShowTimeLapse(false), setShowHistory(true))} />}
       {showHistory && (
         <HistoryDialog
-          onTimeLapse={hasBefore ? () => (setShowHistory(false), openTimeLapse()) : undefined}
+          onTimeLapse={canLapse ? () => (setShowHistory(false), openTimeLapse()) : undefined}
           doc={doc}
           state={state}
           readOnly={readOnly}

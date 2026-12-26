@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { ChangesViews } from "../HistoryDialog";
 import { createPortal } from "react-dom";
 import type * as Y from "yjs";
@@ -8,13 +8,18 @@ import { readTrip, snapshotTrip } from "../../lib/trips";
 import { historyArray } from "../../lib/history";
 import { dtf } from "../../lib/intl";
 import { askConfirm } from "../ConfirmDialog";
-import { tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
-import { makeLabels, playSteps, storyLines, tellStory, type Labels, type Story, type StoryDay, type StoryStop } from "./story";
+import { cityOf, tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
+import { makeLabels, storyLines, tellStory, type Labels, type Story, type StoryDay, type StoryStop } from "./story";
+import { lapseStops, waitBefore, type LapseStop } from "./route";
+import { Chips } from "../Pickers";
+import { EmptyState } from "../EmptyState";
 
-/* Full-screen "how the trip changed": the plan saved before the trip against how it ended up. */
+const LapseMap = lazy(() => import("./LapseMap").then((m) => ({ default: m.LapseMap })));
 
-/** Long enough to read a caption with a few names in it. */
-const STEP_MS = 2000;
+/*
+ * The trip as a time-lapse: a map where every stop lands in the order you went, and a page on what changed since the
+ * plan saved before the trip.
+ */
 
 function useDocTick(doc: Y.Doc) {
   const [n, setN] = useState(0);
@@ -63,15 +68,18 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
       ),
     [trip.items],
   );
-  const story: Story | null = useMemo(() => (before && after ? tellStory(before, after, facts, cities) : null), [before, after, facts, cities]);
-  const steps = useMemo(() => (story ? playSteps(story, L) : []), [story, L]);
+  // With no plan saved before the trip there's nothing to compare, but the map still plays
+  const story: Story | null = useMemo(() => (after ? tellStory(before ?? after, after, facts, cities) : null), [before, after, facts, cities]);
+  const stops = useMemo(() => (after && story ? lapseStops(after, story, trip.meta.dayColors) : []), [after, story, trip.meta.dayColors]);
 
-  const [index, setIndex] = useState(-1);
-  const [playing, setPlaying] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  const last = steps.length - 1;
-  const cur = index >= 0 && index <= last ? index : -1;
-  const active = useMemo(() => new Set(cur >= 0 ? steps[cur].targets : []), [steps, cur]);
+  const [view, setView] = useState<"map" | "changes">("map");
+  // How many stops have landed; one more than there are is the end, with the whole trip in frame. Starts by itself, unless the device asks for less motion
+  const [at, setAt] = useState(0);
+  const [playing, setPlaying] = useState(() => !reducedMotion());
+  const shown = Math.min(at, stops.length);
+  const cur = shown > 0 ? stops[shown - 1] : undefined;
+  const done = stops.length > 0 && at > stops.length;
+  const [mapReady, setMapReady] = useState(false);
 
   // Escape closes the screen (the confirm dialog, when up, takes its own Escape first)
   useEffect(() => {
@@ -80,24 +88,12 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // One step at a time: the first after a moment, then every STEP_MS
   useEffect(() => {
-    if (!playing) return;
-    if (cur >= last) {
-      setPlaying(false);
-      return;
-    }
-    const t = setTimeout(() => setIndex(cur + 1), cur < 0 ? 0 : STEP_MS);
+    if (!playing || view !== "map" || !stops.length || !mapReady) return;
+    if (at > stops.length) return setPlaying(false);
+    const t = setTimeout(() => setAt(at + 1), waitBefore(stops, at));
     return () => clearTimeout(t);
-  }, [playing, cur, last]);
-
-  // Bring the changed row into view
-  useEffect(() => {
-    const [first] = active;
-    if (!first || !root.current) return;
-    const el = root.current.querySelector<HTMLElement>(`[data-step="${first}"]`);
-    el?.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
-  }, [active]);
+  }, [playing, view, at, stops, mapReady]);
 
   const retakeBefore = async () => {
     if (await askConfirm({ title: "Retake the before plan?", body: "It replaces the saved \"before\" plan with the trip as it is right now.", confirmLabel: "Retake", danger: false }))
@@ -106,15 +102,15 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
 
   const onPlayToggle = () => {
     if (playing) return setPlaying(false);
-    if (cur >= last) setIndex(-1);
+    if (done) setAt(0);
     setPlaying(true);
   };
 
-  if (!before || !diff || !after || !story) {
+  if (!after || !story || (!before && !stops.length)) {
     return createPortal(
       <div className="fixed inset-0 z-[90] grid place-items-center bg-bg p-6 text-center text-muted" role="dialog" aria-label="How the trip changed">
         <div>
-          <p>No plan has been saved for this trip yet.</p>
+          <p>No pinned stops on this trip yet.</p>
           <button onClick={onClose} className="mt-4 rounded-full border border-line px-4 py-2 text-fg">
             Close
           </button>
@@ -124,28 +120,72 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
     );
   }
 
-  const bookingChanges = diff.resAdded.length + diff.resRemoved.length + diff.resChanged.length;
-  const beforeDate = shortDate(before.at);
+  const bookingChanges = diff ? diff.resAdded.length + diff.resRemoved.length + diff.resChanged.length : 0;
   const afterDate = snaps.after ? shortDate(snaps.after.at) : "now";
   const canRetakeBefore = !trip.meta.endDate || today <= trip.meta.endDate;
   const lines = storyLines(story, L);
 
   return createPortal(
-    <div ref={root} className="fixed inset-0 z-[90] overflow-x-hidden overflow-y-auto bg-bg" role="dialog" aria-label="How the trip changed">
-      <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur">
+    <div className="fixed inset-0 z-[90] flex flex-col bg-bg" role="dialog" aria-label="Time-lapse">
+      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
         <button onClick={onClose} aria-label="Close time-lapse" className="grid size-9 shrink-0 place-items-center rounded-full hover:bg-surface-2">
           <X className="size-5" />
         </button>
         <div className="min-w-0 flex-1">
-          <h2 className="font-display text-[19px] leading-tight">How the trip changed</h2>
-          <p className="truncate text-[12px] text-muted">
-            Plan on {beforeDate} vs {afterDate}
-          </p>
+          <h2 className="truncate font-display text-[19px] leading-tight">{trip.meta.title || "Time-lapse"}</h2>
+          {view === "changes" && before && (
+            <p className="truncate text-[12px] text-muted">
+              Plan on {shortDate(before.at)} vs {afterDate}
+            </p>
+          )}
         </div>
         {onLog && <ChangesViews view="lapse" onLog={onLog} onTimeLapse={() => undefined} className="shrink-0" />}
       </header>
 
-      <main className="mx-auto w-full max-w-3xl space-y-7 px-4 py-6 pb-28 sm:px-6">
+      {view === "map" && (
+        <>
+          <div className="relative min-h-0 flex-1">
+            {stops.length ? (
+              <Suspense fallback={null}>
+                <LapseMap stops={stops} shown={shown} done={done} onReady={setMapReady} />
+              </Suspense>
+            ) : (
+              <div className="grid h-full place-items-center">
+                <EmptyState art="compass" title="No pins to play">Stops with a place on the map show up here.</EmptyState>
+              </div>
+            )}
+            {before && <ViewChips view={view} onPick={setView} className="absolute top-3 left-3 z-10 rounded-full bg-bg/80 p-1 backdrop-blur" />}
+          </div>
+          {stops.length > 0 && (
+            <div className="border-t border-line pb-[env(safe-area-inset-bottom)]">
+              <div className="mx-auto max-w-3xl px-4 pt-2 pb-3 sm:px-6">
+                <input
+                  type="range"
+                  min={0}
+                  max={stops.length + 1}
+                  value={at}
+                  onChange={(e) => (setPlaying(false), setAt(Number(e.target.value)))}
+                  aria-label="Place in the trip"
+                  aria-valuetext={cur ? `${L.dayTitle(cur.date)}, ${cur.name}` : "Start"}
+                  className="h-6 w-full cursor-pointer accent-[var(--accent)]"
+                />
+                <div className="flex items-center gap-3">
+                  <button onClick={onPlayToggle} className="flex shrink-0 items-center gap-2 rounded-full bg-accent px-4 py-2 text-[14px] font-bold text-on-accent">
+                    {playing ? <Pause className="size-4" /> : done ? <RotateCcw className="size-4" /> : <Play className="size-4" />}
+                    {playing ? "Pause" : done ? "Again" : "Play"}
+                  </button>
+                  <Caption cur={cur} done={done} stops={stops} days={story.days.length} cities={cities} L={L} />
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {view === "changes" && before && diff && (
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+      <main className="mx-auto w-full max-w-3xl space-y-7 px-4 py-6 sm:px-6">
+        <ViewChips view={view} onPick={setView} />
         {before.partial && (
           <p className="text-[13px] text-muted">
             Some early changes weren't kept, so this starts from {oldestAt ? shortDate(oldestAt) : "when the log begins"}.
@@ -174,7 +214,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
           <h3 className="mb-2 font-display text-[18px]">Days</h3>
           <div className="space-y-3">
             {story.days.map((d) => (
-              <DayBlock key={d.date} day={d} active={active} L={L} />
+              <DayBlock key={d.date} day={d} L={L} />
             ))}
           </div>
         </section>
@@ -194,29 +234,48 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
           </section>
         )}
       </main>
-
-      {steps.length > 0 && (
-        <div className="sticky bottom-0 z-10 border-t border-line bg-bg/95 backdrop-blur">
-          <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 sm:px-6">
-            <button
-              onClick={onPlayToggle}
-              className="flex shrink-0 items-center gap-2 rounded-full bg-accent px-4 py-2 text-[14px] font-bold text-on-accent"
-            >
-              {playing ? <Pause className="size-4" /> : cur >= last ? <RotateCcw className="size-4" /> : <Play className="size-4" />}
-              {playing ? "Pause" : cur >= last ? "Restart" : cur >= 0 ? "Resume" : "Play"}
-            </button>
-            <p aria-live="polite" className="min-w-0 flex-1 text-[14px] leading-snug">
-              {cur >= 0 ? steps[cur].caption : "Replay the trip, day by day"}
-            </p>
-            <span className="shrink-0 text-[12px] text-muted tabular-nums">
-              {Math.max(0, cur + 1)}/{steps.length}
-            </span>
-          </div>
-        </div>
+      </div>
       )}
-
     </div>,
     document.body,
+  );
+}
+
+function ViewChips({ view, onPick, className }: { view: "map" | "changes"; onPick: (v: "map" | "changes") => void; className?: string }) {
+  return (
+    <Chips
+      label="Time-lapse view"
+      size="sm"
+      className={className}
+      options={[
+        { key: "map" as const, label: "Map" },
+        { key: "changes" as const, label: "What changed" },
+      ]}
+      isOn={(k) => k === view}
+      onPick={onPick}
+    />
+  );
+}
+
+/** Under the map: the day and city, and the sight that just landed. At the end, the trip in one line. */
+function Caption({ cur, done, stops, days, cities, L }: { cur?: LapseStop; done: boolean; stops: LapseStop[]; days: number; cities: CityHit[]; L: Labels }) {
+  const sights = new Set(stops.filter((s) => s.sight).map((s) => s.name)).size;
+  const city = cur && cityOf(cur.lat, cur.lng, cities)?.name;
+  // Between sights the last one of the day stays up
+  const last = cur && stops.slice(0, stops.indexOf(cur) + 1).filter((s) => s.sight && s.date === cur.date).pop();
+  const [top, main] = !cur
+    ? ["The whole trip", "Stop by stop"]
+    : done
+      ? ["That was the trip", [`${sights} ${sights === 1 ? "sight" : "sights"}`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")]
+      : [[L.dayTitle(cur.date), last && city].filter(Boolean).join(" · "), last?.name ?? city ?? "On the move"];
+  return (
+    <div aria-live="polite" className="min-w-0 flex-1">
+      <p className="truncate text-[12px] text-muted">{top}</p>
+      <p className="flex items-center gap-2 text-[15px] leading-snug font-semibold">
+        <span className="truncate">{main}</span>
+        {!done && last?.how === "moved" && <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">Planned for {L.day(last.from!)}</span>}
+      </p>
+    </div>
   );
 }
 
@@ -232,7 +291,7 @@ function Stat({ label, n, of }: { label: string; n: number; of?: number }) {
   );
 }
 
-function DayBlock({ day, active, L }: { day: StoryDay; active: Set<string>; L: Labels }) {
+function DayBlock({ day, L }: { day: StoryDay; L: Labels }) {
   const { stops, skipped, others } = day;
   if (!stops.length && !skipped.length)
     return (
@@ -250,21 +309,18 @@ function DayBlock({ day, active, L }: { day: StoryDay; active: Set<string>; L: L
       </div>
       <ul className="space-y-1">
         {stops.map((s) => (
-          <StopRow key={s.item.id} stop={s} on={active.has(`tl-${s.item.id}`)} L={L} />
+          <StopRow key={s.item.id} stop={s} L={L} />
         ))}
       </ul>
       {skipped.length > 0 && (
         <div className="mt-3">
           <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Skipped</p>
           <ul className="space-y-1">
-            {skipped.map((i) => {
-              const on = active.has(`tl-gone-${i.id}`);
-              return (
-                <li key={i.id} data-step={`tl-gone-${i.id}`} className={`rounded-xl px-2.5 py-1.5 text-[14px] text-muted line-through transition-all duration-500 [overflow-wrap:anywhere] motion-reduce:transition-none ${on ? "bg-accent/15 ring-2 ring-accent" : ""}`}>
-                  {i.name}
-                </li>
-              );
-            })}
+            {skipped.map((i) => (
+              <li key={i.id} className="px-2.5 py-1.5 text-[14px] text-muted line-through [overflow-wrap:anywhere]">
+                {i.name}
+              </li>
+            ))}
           </ul>
         </div>
       )}
@@ -277,13 +333,10 @@ function DayBlock({ day, active, L }: { day: StoryDay; active: Set<string>; L: L
   );
 }
 
-function StopRow({ stop, on, L }: { stop: StoryStop; on: boolean; L: Labels }) {
+function StopRow({ stop, L }: { stop: StoryStop; L: Labels }) {
   const { item, how, from } = stop;
   return (
-    <li
-      data-step={`tl-${item.id}`}
-      className={`flex flex-wrap items-center gap-2 rounded-xl px-2.5 py-2 transition-all duration-500 motion-reduce:transform-none motion-reduce:transition-none ${on ? "scale-[1.02] bg-accent/15 ring-2 ring-accent motion-reduce:scale-100" : ""}`}
-    >
+    <li className="flex flex-wrap items-center gap-2 px-2.5 py-2">
       <span className="max-w-full min-w-0 text-[15px] leading-snug [overflow-wrap:anywhere]">{item.name}</span>
       {how === "new" && <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-on-accent">+ New</span>}
       {how === "list" && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] font-semibold text-accent">From your list</span>}

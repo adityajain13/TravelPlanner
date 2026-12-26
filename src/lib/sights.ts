@@ -39,6 +39,9 @@ const DROP_JA = /[店駅]$|食堂|ラーメン|らーめん|寿司|鮨|居酒屋
 /** "36 Elm Dr W": somebody's address, not a sight. */
 const STREET_ADDRESS = /^\d+\s.*\b(?:street|st|drive|dr|road|rd|avenue|ave|boulevard|blvd|crescent|cres|court|crt|lane|ln|terrace|trail)\b\.?(?:\s[nsew]{1,2})?$/i;
 
+/** Somebody's home, going by its address or type. */
+export const isHome = (name: string, type?: string) => STREET_ADDRESS.test(name.trim()) || /^(?:house|home|residential|apartments?|residence)$/i.test(type ?? "");
+
 export interface PlaceLike {
   name: string;
   /** Google's type ("ramen restaurant") or the map's category ("convenience"). */

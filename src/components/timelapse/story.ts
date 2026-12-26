@@ -197,25 +197,3 @@ export function storyLines(s: Story, L: Labels): string[] {
   if (!out.length) out.push(s.added || s.moved ? "Stuck close to the plan" : "Went exactly to plan");
   return out.slice(0, 4);
 }
-
-export interface Step {
-  /** data-step values of the rows to light up; the first is scrolled to */
-  targets: string[];
-  caption: string;
-}
-
-/** The story day by day: what was new, what came from another day, what was skipped. */
-export function playSteps(s: Story, L: Labels): Step[] {
-  return s.days.flatMap((d) => {
-    const day = L.day(d.date);
-    const step = (stops: StoryStop[], say: (names: string) => string): Step[] =>
-      stops.length ? [{ targets: stops.map((x) => `tl-${x.item.id}`), caption: `${day}: ${say(listNames(stops.map((x) => x.item.name)))}` }] : [];
-    const froms = [...new Set(d.stops.flatMap((x) => (x.how === "moved" ? [x.from!] : [])))];
-    return [
-      ...step(d.stops.filter((x) => x.how === "new"), (n) => `added ${n}`),
-      ...step(d.stops.filter((x) => x.how === "list"), (n) => `got to ${n}, from your list`),
-      ...froms.flatMap((from) => step(d.stops.filter((x) => x.from === from), (n) => `${n}, planned for ${L.day(from)}`)),
-      ...(d.skipped.length ? [{ targets: d.skipped.map((i) => `tl-gone-${i.id}`), caption: `${day}: skipped ${listNames(d.skipped.map((i) => i.name))}` }] : []),
-    ];
-  });
-}
