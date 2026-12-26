@@ -5,6 +5,8 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import type { Feature, FeatureCollection } from "geojson";
 import { buildStyle, PROTOMAPS_KEY } from "../../lib/mapStyle";
 import { isDark, useTheme } from "../../lib/theme";
+import { addStripes, stripeId } from "../../lib/stripes";
+import { roadsOf, type Stretch } from "./roads";
 import { GettingReady } from "./GettingReady";
 import type { LapseStop, StopType } from "./route";
 import { opening, OVERSCAN, planShots, stopCamera, TILE_ZOOM, tilesFor, unwrap, wholeTrip, type Camera, type Shot } from "./shots";
@@ -58,12 +60,16 @@ const NOTHING: FeatureCollection = { type: "FeatureCollection", features: [] };
 const wayOf = (stops: LapseStop[], i: number): [number, number][] => unwrap([[stops[i - 1].lng, stops[i - 1].lat], ...stops[i].path, [stops[i].lng, stops[i].lat]]);
 const wayTo = (stops: LapseStop[], i: number): Feature => ({ type: "Feature", properties: { kind: "way", color: stops[i].color, guess: stops[i].guess }, geometry: { type: "LineString", coordinates: wayOf(stops, i) } });
 
-/** The first `n` stops as pins, with the ways between them. */
-function drawn(stops: LapseStop[], n: number): FeatureCollection {
-  const features: Feature[] = [];
+/** The first `n` stops as pins, with the ways between them: `roads`, and straight guesses as they are. */
+function drawn(stops: LapseStop[], n: number, roads: Stretch[]): FeatureCollection {
+  const features: Feature[] = roads.map(({ coords, colors }) => ({
+    type: "Feature",
+    properties: colors.includes("|") ? { kind: "shared", pattern: stripeId(colors) } : { kind: "way", color: colors, guess: false },
+    geometry: { type: "LineString", coordinates: coords },
+  }));
   for (let i = 0; i < n; i++) {
     const s = stops[i];
-    if (i) features.push(wayTo(stops, i));
+    if (i && s.guess) features.push(wayTo(stops, i));
     for (const d of s.dots) features.push({ type: "Feature", properties: { kind: "dot", color: d.color }, geometry: { type: "Point", coordinates: [d.lng, d.lat] } });
     features.push({ type: "Feature", properties: { kind: "pin", color: s.color, size: (s.type === "sight" ? 7 : 4.5) + (i === n - 1 ? 3 : 0), order: s.type === "sight" ? i + 1000 : i }, geometry: { type: "Point", coordinates: [s.lng, s.lat] } });
   }
@@ -124,6 +130,8 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
   }, []);
   const shots = useMemo<Shot[]>(() => (size ? planShots(stops, size.W - OVERSCAN * 2, size.H - OVERSCAN * 2) : []), [stops, size]);
 
+  const roads = useMemo(() => roadsOf(stops.map((s, i) => (i && !s.guess ? { coords: wayOf(stops, i), color: s.color } : null))), [stops]);
+
   // Load: every tile of every shot first, then the map itself
   useEffect(() => {
     if (!el.current || !size || !shots.length) return;
@@ -180,6 +188,8 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
       map.addSource("lapse-live", { type: "geojson", data: NOTHING, lineMetrics: true });
       map.addLayer({ id: "lapse-dots", type: "circle", source: "lapse", filter: kind("dot"), paint: { "circle-color": ["get", "color"], "circle-radius": 3, "circle-opacity": 0.5 } });
       map.addLayer({ id: "lapse-way", type: "line", source: "lapse", filter: kind("way"), layout: round, paint: { "line-color": ["get", "color"], "line-width": 3, "line-opacity": ["case", ["get", "guess"], 0.4, 0.75] } });
+      // Road more than one day has been on by now: candy-striped in their colours, as on the trip map
+      map.addLayer({ id: "lapse-shared", type: "line", source: "lapse", filter: kind("shared"), layout: { "line-cap": "butt", "line-join": "round" }, paint: { "line-pattern": ["get", "pattern"], "line-width": 4, "line-opacity": 0.95 } });
       map.addLayer({ id: "lapse-live", type: "line", source: "lapse-live", layout: round, paint: { "line-width": 3.5, "line-color": "rgba(0,0,0,0)" } });
       map.addLayer({
         id: "lapse-pins",
@@ -219,7 +229,9 @@ export function LapseMap({ stops, at, playing, speed, onAt, onPause, onLoaded }:
     if (!ready || !map) return;
     const n = Math.min(at, stops.length);
     const arrived = clock.current.at === at; // by itself, just now; otherwise the slider or a restart
-    (map.getSource("lapse") as maplibregl.GeoJSONSource).setData(drawn(stops, n));
+    const now = roads(n);
+    for (const r of now) if (r.colors.includes("|")) addStripes(map, stripeId(r.colors));
+    (map.getSource("lapse") as maplibregl.GeoJSONSource).setData(drawn(stops, n, now));
     head.current?.remove();
     head.current = null;
     if (!arrived) {

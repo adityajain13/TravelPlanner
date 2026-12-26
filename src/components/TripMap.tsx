@@ -19,6 +19,7 @@ import type { Theme } from "../lib/theme";
 import { drawPin, PIN, type Glyph } from "../lib/pinArt";
 import { distanceKm } from "../lib/geocode";
 import { setMapView } from "../lib/mapView";
+import { addStripes, segKey, stripeId } from "../lib/stripes";
 
 export interface Pin {
   id: string;
@@ -790,32 +791,14 @@ function onMissingImage(map: maplibregl.Map) {
 // Drawn at 3x so the enlarged selected pin stays sharp on retina screens
 const pinImage = (color: string, label: string, glyph: string) => drawPin(color, label, glyph, 3);
 
-/** Stripes of each colour in turn, for line-pattern (repeats along the line). */
-function stripeImage(colors: string[]) {
-  const seg = 14; // px per colour at 2x
-  const c = document.createElement("canvas");
-  c.width = seg * colors.length;
-  c.height = 8;
-  const g = c.getContext("2d")!;
-  colors.forEach((col, i) => ((g.fillStyle = col), g.fillRect(i * seg, 0, seg, 8)));
-  return g.getImageData(0, 0, c.width, c.height);
-}
-
-const segKey = (a: [number, number], b: [number, number]) => {
-  const k = (p: [number, number]) => `${p[0].toFixed(4)},${p[1].toFixed(4)}`;
-  const x = k(a);
-  const y = k(b);
-  return x < y ? `${x}|${y}` : `${y}|${x}`;
-};
-
 /**
- * Splits routes where days overlap. Segments (rounded to ~10 m, either direction) used by routes
+ * Splits routes (flights there and back too) where days overlap. Segments (rounded to ~10 m, either direction) used by routes
  * of different colours become "shared" runs, striped in those colours, or drawn in the selected
  * day's colour when it's one of them. Each shared run is drawn once.
  */
 function splitShared(routes: Route[], focusColor?: string) {
   const users = new Map<string, Set<string>>();
-  const roads = routes.filter((r) => r.coords.length > 1 && (r.style === "solid" || r.style === "dotted"));
+  const roads = routes.filter((r) => r.coords.length > 1 && (r.style === "solid" || r.style === "dotted" || r.style === "arc"));
   for (const r of roads)
     for (let i = 1; i < r.coords.length; i++) {
       const k = segKey(r.coords[i - 1], r.coords[i]);
@@ -835,8 +818,8 @@ function splitShared(routes: Route[], focusColor?: string) {
       if (run.length < 2) return;
       const colors = runSet.split("|");
       if (colors.length < 2) out.push({ coords: run, color: r.color, style: r.style! });
-      else if (focusColor && colors.includes(focusColor)) out.push({ coords: run, color: focusColor, style: "solid" });
-      else out.push({ coords: run, color: r.color, style: "shared", pattern: `tp-stripe|${runSet}` });
+      else if (focusColor && colors.includes(focusColor)) out.push({ coords: run, color: focusColor, style: r.style === "arc" ? "arc" : "solid" });
+      else out.push({ coords: run, color: r.color, style: "shared", pattern: stripeId(runSet) });
     };
     for (let i = 1; i < r.coords.length; i++) {
       const k = segKey(r.coords[i - 1], r.coords[i]);
@@ -881,8 +864,7 @@ function pushData(map: maplibregl.Map, d: Pick<Props, "pins" | "routes" | "selec
     })),
   });
   const parts = splitShared(d.routes, d.focusColor);
-  for (const p of parts)
-    if (p.pattern && !map.hasImage(p.pattern)) map.addImage(p.pattern, stripeImage(p.pattern.split("|").slice(1)), { pixelRatio: 2 });
+  for (const p of parts) if (p.pattern) addStripes(map, p.pattern);
   routeSrc.setData({
     type: "FeatureCollection",
     features: parts.map((p) => ({
