@@ -27,8 +27,8 @@ export interface LapseStop {
   from?: string;
 }
 
-/** A region grows until it's this wide (corner to corner). Kansai fits, Hiroshima is its own. */
-const REGION_KM = 130;
+/** A region grows until it's this wide (corner to corner): about a city, so its stops stay well apart on screen. */
+const REGION_KM = 12;
 
 const kmOf = (path: Pt[]) => path.reduce((s, p, i) => (i ? s + distanceKm(path[i - 1], p) : 0), 0);
 
@@ -55,7 +55,12 @@ function wayBetween(a: Pt, b: Pt, saved: Map<string, Pt[]>): Pt[] | null {
   return best;
 }
 
-/** How long the line takes to get to a stop: longer for a longer way. */
+/** How long the camera flies between regions this far apart. The line on the way there draws at the same pace. */
+export const flyMs = (km: number) => Math.min(4200, 2000 + km * 8);
+/** Sets off and arrives gently. */
+export const smooth = (x: number) => x * x * (3 - 2 * x);
+
+/** How long the line takes to get to a stop in the same region: longer for a longer way. */
 export const growMs = (s: LapseStop) => (s.path.length ? 900 + Math.min(1900, kmOf(s.path) * 45) : 0);
 
 /**

@@ -6,7 +6,7 @@ import type { Feature, FeatureCollection } from "geojson";
 import { buildStyle, PROTOMAPS_KEY } from "../../lib/mapStyle";
 import { distanceKm } from "../../lib/geocode";
 import { isDark, useTheme } from "../../lib/theme";
-import { growMs, type LapseStop } from "./route";
+import { flyMs, growMs, smooth, type LapseStop } from "./route";
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -21,7 +21,7 @@ const inRegion = (stops: LapseStop[], region: number) => (region < 0 ? stops : s
 function cameraFor(map: maplibregl.Map, pts: LapseStop[]) {
   const b = new maplibregl.LngLatBounds();
   for (const s of pts) b.extend([s.lng, s.lat]);
-  return map.cameraForBounds(b, { padding: { top: 90, bottom: 60, left: 50, right: 50 }, maxZoom: 11.5 });
+  return map.cameraForBounds(b, { padding: { top: 90, bottom: 60, left: 50, right: 50 }, maxZoom: 13.5 });
 }
 
 const NOTHING: FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -60,8 +60,11 @@ async function warm(map: maplibregl.Map, stops: LapseStop[], signal: AbortSignal
   if (!tiles || !navigator.onLine) return;
   const { clientWidth: W, clientHeight: H } = map.getContainer();
   const urls = new Set<string>();
-  for (const region of new Set(stops.map((s) => s.region))) {
-    const cam = cameraFor(map, inRegion(stops, region));
+  const regions = [...new Set(stops.map((s) => s.region))];
+  // Each region, and the wider view the camera rises to on its way to the next
+  const views = regions.flatMap((r, i) => [inRegion(stops, r), ...(i + 1 < regions.length ? [[...inRegion(stops, r), ...inRegion(stops, regions[i + 1])]] : [])]);
+  for (const pts of views) {
+    const cam = cameraFor(map, pts);
     if (!cam?.center || cam.zoom == null) continue;
     const c = maplibregl.LngLat.convert(cam.center);
     const z = Math.max(0, Math.min(15, Math.floor(cam.zoom)));
@@ -72,7 +75,7 @@ async function warm(map: maplibregl.Map, stops: LapseStop[], signal: AbortSignal
       for (let y = Math.floor(m.y * n - H / 2 / px); y <= m.y * n + H / 2 / px; y++)
         if (y >= 0 && y < n) urls.add(tiles.replace("{z}", String(z)).replace("{x}", String(((x % n) + n) % n)).replace("{y}", String(y)));
   }
-  const queue = [...urls].slice(0, 160);
+  const queue = [...urls].slice(0, 300);
   await Promise.all(
     Array.from({ length: 4 }, async () => {
       for (let u = queue.shift(); u && !signal.aborted; u = queue.shift()) await fetch(u, { signal }).then((r) => r.arrayBuffer()).catch(() => undefined);
@@ -151,9 +154,8 @@ export function LapseMap({ stops, shown, aim, region, onSettled }: { stops: Laps
         else {
           const c = maplibregl.LngLat.convert(cam.center!);
           const here = map.getCenter();
-          const km = distanceKm([here.lng, here.lat], [c.lng, c.lat]);
-          const ms = Math.min(3200, 1600 + km * 3);
-          map.flyTo({ ...cam, duration: ms, curve: 1.1 });
+          const ms = flyMs(distanceKm([here.lng, here.lat], [c.lng, c.lat]));
+          map.flyTo({ ...cam, duration: ms, easing: smooth });
           await wait(ms + 50);
         }
       }
@@ -190,14 +192,14 @@ export function LapseMap({ stops, shown, aim, region, onSettled }: { stops: Laps
     }
     if (leaving) drawnFor.current = next;
     const part = partOf(s.path);
-    const ms = growMs(s);
+    const p = stops[next - 1];
+    const ms = leaving ? flyMs(distanceKm([p.lng, p.lat], [s.lng, s.lat])) : growMs(s);
     let raf = 0;
     const t0 = performance.now();
     const frame = (now: number) => {
       const x = Math.min(1, Math.max(0, now - t0) / ms);
       if (x >= 1 && !leaving) return land();
-      // Ease in and out, so the line sets off and arrives gently
-      live.setData({ type: "FeatureCollection", features: [line(s, x < 1 ? part(x * x * (3 - 2 * x)) : s.path)] });
+      live.setData({ type: "FeatureCollection", features: [line(s, x < 1 ? part(smooth(x)) : s.path)] });
       if (x < 1) raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
