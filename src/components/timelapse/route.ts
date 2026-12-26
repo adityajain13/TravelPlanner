@@ -15,8 +15,6 @@ export interface LapseStop {
   lat: number;
   date: string;
   color: string;
-  /** Which part of the trip the camera shows for it. The camera only moves when this changes. */
-  region: number;
   /** Food, shops, stations and beds since the pin before: faint dots that come along with this one. */
   dots: { lng: number; lat: number; color: string }[];
   /** The way here from the pin before, along the trip's saved roads and tracks. Empty for the first. */
@@ -26,9 +24,6 @@ export interface LapseStop {
   /** Planned for another day. */
   from?: string;
 }
-
-/** A region grows until it's this wide (corner to corner): about a city, so its stops stay well apart on screen. */
-const REGION_KM = 12;
 
 const kmOf = (path: Pt[]) => path.reduce((s, p, i) => (i ? s + distanceKm(path[i - 1], p) : 0), 0);
 
@@ -55,14 +50,6 @@ function wayBetween(a: Pt, b: Pt, saved: Map<string, Pt[]>): Pt[] | null {
   return best;
 }
 
-/** How long the camera flies between regions this far apart. The line on the way there draws at the same pace. */
-export const flyMs = (km: number) => Math.min(4200, 2000 + km * 8);
-/** Sets off and arrives gently. */
-export const smooth = (x: number) => x * x * (3 - 2 * x);
-
-/** How long the line takes to get to a stop in the same region: longer for a longer way. */
-export const growMs = (s: LapseStop) => (s.path.length ? 900 + Math.min(1900, kmOf(s.path) * 45) : 0);
-
 /**
  * The trip's sights in order, with everything else as dots on the side. Homes are left out: a replay is something you
  * show people. A trip without sights plays its other stops.
@@ -85,8 +72,6 @@ export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<str
   let path: Pt[] = [];
   let guess = false;
   let prev: Pt | undefined;
-  let region = 0;
-  let box: [number, number, number, number] | undefined; // west, south, east, north
   for (const i of all) {
     const here: Pt = [i.lng, i.lat];
     // Through every stop on the way, food and stations included: that's the way you went
@@ -100,12 +85,7 @@ export function lapseStops(trip: TripSnapshot, story: Story, colors?: Record<str
       dots.push({ lng: i.lng, lat: i.lat, color: i.color });
       continue;
     }
-    const grown: typeof box = box ? [Math.min(box[0], i.lng), Math.min(box[1], i.lat), Math.max(box[2], i.lng), Math.max(box[3], i.lat)] : [i.lng, i.lat, i.lng, i.lat];
-    if (box && distanceKm([grown[0], grown[1]], [grown[2], grown[3]]) > REGION_KM) {
-      region++;
-      box = [i.lng, i.lat, i.lng, i.lat];
-    } else box = grown;
-    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, region, dots, path, guess, from: told.get(i.id)?.from });
+    out.push({ id: i.id, name: i.name, lng: i.lng, lat: i.lat, date: i.date, color: i.color, dots, path, guess, from: told.get(i.id)?.from });
     dots = [];
     path = [];
     guess = false;

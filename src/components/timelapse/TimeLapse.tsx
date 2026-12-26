@@ -10,7 +10,7 @@ import { dtf } from "../../lib/intl";
 import { askConfirm } from "../ConfirmDialog";
 import { cityOf, tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
 import { makeLabels, storyLines, tellStory, type Labels, type Story, type StoryDay, type StoryStop } from "./story";
-import { growMs, lapseStops, type LapseStop } from "./route";
+import { lapseStops, type LapseStop } from "./route";
 import { savedPaths } from "../../lib/routing";
 import { Chips } from "../Pickers";
 import { EmptyState } from "../EmptyState";
@@ -35,9 +35,6 @@ function useDocTick(doc: Y.Doc) {
 }
 
 const shortDate = (ms: number) => dtf(undefined, { month: "short", day: "numeric" }).format(new Date(ms));
-/** How long a stop has the screen once its line is there: time to read the name. */
-const READ_MS = 1100;
-
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tripId: string; doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void; /** Switch to the change log. */ onLog?: () => void }) {
@@ -77,25 +74,22 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
   const fresh = useMemo(() => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc)) : []), [after, story, trip.meta.dayColors, doc, tick]);
 
   const [view, setView] = useState<"map" | "changes">("map");
-  // `at`: how many stops have landed. `aim`: the stop the camera is on, or on its way to (-1 before the first and past
-  // the last: the whole trip). `settled`: the region the camera is resting on, with its map loaded
+  // How many stops have landed; one more than there are is the end, over the whole trip
   const [at, setAt] = useState(0);
-  const [aim, setAim] = useState(-1);
-  const [settled, setSettled] = useState<number | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [speed, setSpeed] = useState(1);
   // Starts by itself, unless the device asks for less motion
   const [playing, setPlaying] = useState(() => !reducedMotion());
-  // Something synced in mid-replay doesn't restart it: the stops stay as they were until it pauses
+  // Something synced in later doesn't start it over: the stops stay as they were once the map has loaded for them
   const kept = useRef(fresh);
-  if (!playing || at === 0) kept.current = fresh;
+  if (!loaded || !kept.current.length) kept.current = fresh;
   const stops = kept.current;
   const shown = Math.min(at, stops.length);
-  const region = stops[aim]?.region ?? -1;
   const cur = shown > 0 ? stops[shown - 1] : undefined;
-  const done = stops.length > 0 && aim >= stops.length;
-  const jumpTo = (n: number) => {
-    setAt(Math.min(n, stops.length));
-    setAim(n - 1);
-  };
+  const done = stops.length > 0 && at > stops.length;
+  useEffect(() => {
+    if (done) setPlaying(false);
+  }, [done]);
 
   // Escape closes the screen (the confirm dialog, when up, takes its own Escape first)
   useEffect(() => {
@@ -104,19 +98,6 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  // Read the name, send the camera to the next stop, wait for it to be there with the map drawn, let the stop land
-  useEffect(() => {
-    if (!playing || view !== "map" || !stops.length || settled !== region) return;
-    if (aim !== at) {
-      // A way into a new region was already drawn while the camera travelled
-      const sameRegion = at > 1 && stops[at - 1].region === stops[at - 2].region;
-      const t = setTimeout(() => setAim(at), at ? READ_MS + (sameRegion ? growMs(stops[at - 1]) : 0) : 900);
-      return () => clearTimeout(t);
-    }
-    if (at >= stops.length) setPlaying(false);
-    else setAt(at + 1);
-  }, [playing, view, stops, settled, region, aim, at]);
-
   const retakeBefore = async () => {
     if (await askConfirm({ title: "Retake the before plan?", body: "It replaces the saved \"before\" plan with the trip as it is right now.", confirmLabel: "Retake", danger: false }))
       snapshotTrip(doc, "before", true);
@@ -124,7 +105,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
 
   const onPlayToggle = () => {
     if (playing) return setPlaying(false);
-    if (done) jumpTo(0);
+    if (done) setAt(0);
     setPlaying(true);
   };
 
@@ -169,7 +150,7 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
           <div className="relative min-h-0 flex-1">
             {stops.length ? (
               <Suspense fallback={null}>
-                <LapseMap stops={stops} shown={shown} aim={aim} region={region} onSettled={setSettled} />
+                <LapseMap stops={stops} at={at} playing={playing} speed={speed} onAt={setAt} onPause={() => setPlaying(false)} onLoaded={setLoaded} />
               </Suspense>
             ) : (
               <div className="grid h-full place-items-center">
@@ -185,18 +166,27 @@ export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tr
                   type="range"
                   min={0}
                   max={stops.length + 1}
-                  value={done ? stops.length + 1 : shown}
-                  onChange={(e) => (setPlaying(false), jumpTo(Number(e.target.value)))}
+                  value={at}
+                  disabled={!loaded}
+                  onChange={(e) => (setPlaying(false), setAt(Number(e.target.value)))}
                   aria-label="Place in the trip"
                   aria-valuetext={cur ? `${L.dayTitle(cur.date)}, ${cur.name}` : "Start"}
                   className="h-6 w-full cursor-pointer accent-[var(--accent)]"
                 />
                 <div className="flex items-center gap-3">
-                  <button onClick={onPlayToggle} className="flex shrink-0 items-center gap-2 rounded-full bg-accent px-4 py-2 text-[14px] font-bold text-on-accent">
+                  <button onClick={onPlayToggle} disabled={!loaded} className="disabled:opacity-50 flex shrink-0 items-center gap-2 rounded-full bg-accent px-4 py-2 text-[14px] font-bold text-on-accent">
                     {playing ? <Pause className="size-4" /> : done ? <RotateCcw className="size-4" /> : <Play className="size-4" />}
                     {playing ? "Pause" : done ? "Again" : "Play"}
                   </button>
                   <Caption cur={cur} done={done} stops={stops} days={story.days.length} cities={cities} L={L} />
+                  <button
+                    onClick={() => setSpeed(speed === 1 ? 2 : 1)}
+                    aria-pressed={speed === 2}
+                    aria-label="Double speed"
+                    className={`shrink-0 rounded-full px-3 py-1.5 text-[13px] font-semibold tabular-nums ${speed === 2 ? "bg-accent/15 text-accent" : "bg-surface-2 text-muted hover:text-fg"}`}
+                  >
+                    2×
+                  </button>
                 </div>
               </div>
             </div>
