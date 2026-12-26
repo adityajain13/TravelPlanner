@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChangesViews } from "../HistoryDialog";
 import { createPortal } from "react-dom";
 import type * as Y from "yjs";
 import { Pause, Play, RotateCcw, X } from "lucide-react";
-import { diffSnapshots, liveSnapshot, readSnapshots, type BookingChange, type MovedStop, type RenamedStop, type RetimedStop, type SnapBooking, type SnapItem, type SnapshotDiff } from "../../lib/snapshots";
+import { diffSnapshots, liveSnapshot, readSnapshots, type BookingChange, type SnapBooking, type SnapshotDiff } from "../../lib/snapshots";
 import { readTrip, snapshotTrip } from "../../lib/trips";
 import { historyArray } from "../../lib/history";
 import { dtf } from "../../lib/intl";
 import { askConfirm } from "../ConfirmDialog";
-import { makeLabels, playSteps, storyLines, type Labels } from "./story";
+import { tripCities, tripCitiesQuick, type CityHit } from "../../lib/tripCities";
+import { makeLabels, playSteps, storyLines, tellStory, type Labels, type Story, type StoryDay, type StoryStop } from "./story";
 
 /* Full-screen "how the trip changed": the plan saved before the trip against how it ended up. */
 
-const STEP_MS = 600;
+/** Long enough to read a caption with a few names in it. */
+const STEP_MS = 2000;
 
 function useDocTick(doc: Y.Doc) {
   const [n, setN] = useState(0);
@@ -29,7 +31,7 @@ function useDocTick(doc: Y.Doc) {
 const shortDate = (ms: number) => dtf(undefined, { month: "short", day: "numeric" }).format(new Date(ms));
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void; /** Switch to the change log. */ onLog?: () => void }) {
+export function TimeLapse({ tripId, doc, today, readOnly, onClose, onLog }: { tripId: string; doc: Y.Doc; today: string; readOnly: boolean; onClose: () => void; /** Switch to the change log. */ onLog?: () => void }) {
   const tick = useDocTick(doc);
   const snaps = useMemo(() => readSnapshots(doc), [doc, tick]);
   const trip = useMemo(() => readTrip(doc), [doc, tick]);
@@ -38,16 +40,38 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
   const before = snaps.before;
   const after = snaps.after ?? live;
   const diff: SnapshotDiff | null = useMemo(() => (before && after ? diffSnapshots(before, after) : null), [before, after]);
-  const listTitles = useMemo(() => new Map(trip.lists.map((l) => [`list:${l.id}`, l.title])), [trip.lists]);
-  const L: Labels = useMemo(() => makeLabels(after?.startDate ?? before?.startDate, listTitles), [after?.startDate, before?.startDate, listTitles]);
-  const steps = useMemo(() => (diff ? playSteps(diff, L) : []), [diff, L]);
+  const L: Labels = useMemo(() => makeLabels(after?.startDate ?? before?.startDate), [after?.startDate, before?.startDate]);
+
+  // The trip's cities: which stops in the plan were only a city's name, and where the detours went
+  const [cities, setCities] = useState<CityHit[]>([]);
+  useEffect(() => {
+    let on = true;
+    const take = (c: CityHit[]) => on && c.length > 0 && setCities(c);
+    void tripCitiesQuick(tripId)
+      .then(take)
+      .then(() => tripCities(tripId))
+      .then(take)
+      .catch(() => undefined);
+    return () => {
+      on = false;
+    };
+  }, [tripId]);
+  const facts = useMemo(
+    () =>
+      new Map(
+        trip.items.map((i) => [i.id, { group: (i as { groupOverride?: string }).groupOverride, priced: !!i.google?.priceLevel, passing: !!i.waypoint || !!i.restAt }]),
+      ),
+    [trip.items],
+  );
+  const story: Story | null = useMemo(() => (before && after ? tellStory(before, after, facts, cities) : null), [before, after, facts, cities]);
+  const steps = useMemo(() => (story ? playSteps(story, L) : []), [story, L]);
 
   const [index, setIndex] = useState(-1);
   const [playing, setPlaying] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const last = steps.length - 1;
   const cur = index >= 0 && index <= last ? index : -1;
-  const active = cur >= 0 ? steps[cur].target : undefined;
+  const active = useMemo(() => new Set(cur >= 0 ? steps[cur].targets : []), [steps, cur]);
 
   // Escape closes the screen (the confirm dialog, when up, takes its own Escape first)
   useEffect(() => {
@@ -69,8 +93,9 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
 
   // Bring the changed row into view
   useEffect(() => {
-    if (!active || !root.current) return;
-    const el = root.current.querySelector<HTMLElement>(`[data-step="${active}"]`);
+    const [first] = active;
+    if (!first || !root.current) return;
+    const el = root.current.querySelector<HTMLElement>(`[data-step="${first}"]`);
     el?.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
   }, [active]);
 
@@ -85,7 +110,7 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
     setPlaying(true);
   };
 
-  if (!before || !diff || !after) {
+  if (!before || !diff || !after || !story) {
     return createPortal(
       <div className="fixed inset-0 z-[90] grid place-items-center bg-bg p-6 text-center text-muted" role="dialog" aria-label="How the trip changed">
         <div>
@@ -103,15 +128,7 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
   const beforeDate = shortDate(before.at);
   const afterDate = snaps.after ? shortDate(snaps.after.at) : "now";
   const canRetakeBefore = !trip.meta.endDate || today <= trip.meta.endDate;
-  const marks: Marks = {
-    added: new Set(diff.added.map((i) => i.id)),
-    removed: new Set(diff.removed.map((i) => i.id)),
-    moved: new Map(diff.moved.map((m) => [m.id, m])),
-    retimed: new Map(diff.retimed.map((r) => [r.id, r])),
-    renamed: new Map(diff.renamed.map((r) => [r.id, r])),
-    active,
-  };
-  const lines = storyLines(diff, L);
+  const lines = storyLines(story, L);
 
   return createPortal(
     <div ref={root} className="fixed inset-0 z-[90] overflow-x-hidden overflow-y-auto bg-bg" role="dialog" aria-label="How the trip changed">
@@ -135,12 +152,11 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
           </p>
         )}
 
-        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <Stat label="Stops added" n={diff.added.length} />
-          <Stat label="Stops dropped" n={diff.removed.length} />
-          <Stat label="Moved to another day" n={diff.moved.length} />
-          <Stat label="Retimed" n={diff.retimed.length} />
-          <Stat label="Bookings changed" n={bookingChanges} />
+        <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Stat label="Planned and done" n={story.done} of={story.planned} />
+          <Stat label="Added on the way" n={story.added} />
+          <Stat label="Skipped" n={story.skipped.length} />
+          <Stat label="Done another day" n={story.moved} />
         </dl>
 
         <ul className="space-y-1.5 text-[15px]">
@@ -157,22 +173,11 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
         <section aria-label="Days">
           <h3 className="mb-2 font-display text-[18px]">Days</h3>
           <div className="space-y-3">
-            {diff.days.map((d) => (
-              <SectionBlock key={d.date} title={L.dayTitle(d.date)} before={d.before} after={d.after} changes={d.changes} marks={marks} L={L} />
+            {story.days.map((d) => (
+              <DayBlock key={d.date} day={d} active={active} L={L} />
             ))}
           </div>
         </section>
-
-        {diff.lists.length > 0 && (
-          <section aria-label="Lists">
-            <h3 className="mb-2 font-display text-[18px]">Lists</h3>
-            <div className="space-y-3">
-              {diff.lists.map((l) => (
-                <SectionBlock key={l.section} title={L.section(l.section)} before={l.before} after={l.after} changes={l.changes} marks={marks} L={L} />
-              ))}
-            </div>
-          </section>
-        )}
 
         {bookingChanges > 0 && <Bookings diff={diff} L={L} />}
 
@@ -201,7 +206,7 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
               {playing ? "Pause" : cur >= last ? "Restart" : cur >= 0 ? "Resume" : "Play"}
             </button>
             <p aria-live="polite" className="min-w-0 flex-1 text-[14px] leading-snug">
-              {cur >= 0 ? steps[cur].caption : "Replay every change, one at a time"}
+              {cur >= 0 ? steps[cur].caption : "Replay the trip, day by day"}
             </p>
             <span className="shrink-0 text-[12px] text-muted tabular-nums">
               {Math.max(0, cur + 1)}/{steps.length}
@@ -215,117 +220,74 @@ export function TimeLapse({ doc, today, readOnly, onClose, onLog }: { doc: Y.Doc
   );
 }
 
-interface Marks {
-  added: Set<string>;
-  removed: Set<string>;
-  moved: Map<string, MovedStop>;
-  retimed: Map<string, RetimedStop>;
-  renamed: Map<string, RenamedStop>;
-  active: string | undefined;
-}
-
-function Stat({ label, n }: { label: string; n: number }) {
+function Stat({ label, n, of }: { label: string; n: number; of?: number }) {
   return (
     <div className="rounded-2xl border border-line bg-surface p-3">
       <dt className="text-[12px] leading-tight text-muted">{label}</dt>
-      <dd className="mt-1.5 font-display text-[28px] leading-none tabular-nums">{n}</dd>
+      <dd className="mt-1.5 font-display text-[28px] leading-none tabular-nums">
+        {n}
+        {!!of && <span className="text-[16px] text-muted"> of {of}</span>}
+      </dd>
     </div>
   );
 }
 
-function SectionBlock({
-  title,
-  before,
-  after,
-  changes,
-  marks,
-  L,
-}: {
-  title: string;
-  before: SnapItem[];
-  after: SnapItem[];
-  changes: number;
-  marks: Marks;
-  L: Labels;
-}) {
-  if (changes === 0) {
+function DayBlock({ day, active, L }: { day: StoryDay; active: Set<string>; L: Labels }) {
+  const { stops, skipped, others } = day;
+  if (!stops.length && !skipped.length)
     return (
       <div className="flex items-center justify-between gap-3 rounded-2xl border border-line px-4 py-2.5 text-[14px] text-muted">
-        <span className="truncate">{title}</span>
-        <span className="shrink-0">No changes</span>
+        <span className="truncate">{L.dayTitle(day.date)}</span>
+        <span className="shrink-0">{others.length ? "No sights" : "Nothing planned"}</span>
       </div>
     );
-  }
-  // Dropped stops, grouped: "Dropped", then one group per day they moved to
-  const groups = new Map<string, SnapItem[]>();
-  for (const i of before) {
-    if (!marks.removed.has(i.id) && !marks.moved.has(i.id)) continue;
-    const label = marks.removed.has(i.id) ? "Dropped" : `Moved to ${L.section(marks.moved.get(i.id)!.to)}`;
-    groups.set(label, [...(groups.get(label) ?? []), i]);
-  }
-  const groupOrder = [...groups.keys()].sort((a, b) => (a === "Dropped" ? -1 : b === "Dropped" ? 1 : a.localeCompare(b)));
+  const asPlanned = !skipped.length && stops.every((s) => s.how === "kept");
   return (
     <div className="rounded-2xl border border-line bg-surface p-4">
-      <h4 className="mb-2 font-display text-[16px]">{title}</h4>
+      <div className="mb-2 flex items-baseline justify-between gap-3">
+        <h4 className="font-display text-[16px]">{L.dayTitle(day.date)}</h4>
+        {asPlanned && <span className="shrink-0 text-[12px] text-muted">As planned</span>}
+      </div>
       <ul className="space-y-1">
-        {after.map((i) => (
-          <StopRow key={i.id} item={i} marks={marks} L={L} />
+        {stops.map((s) => (
+          <StopRow key={s.item.id} stop={s} on={active.has(`tl-${s.item.id}`)} L={L} />
         ))}
       </ul>
-      {groupOrder.map((label) => (
-        <div key={label} className="mt-3">
-          <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{label}</p>
+      {skipped.length > 0 && (
+        <div className="mt-3">
+          <p className="mb-1 text-[11px] font-semibold tracking-wide text-muted uppercase">Skipped</p>
           <ul className="space-y-1">
-            {groups.get(label)!.map((i) => {
-              const on = marks.active === `tl-gone-${i.id}`;
+            {skipped.map((i) => {
+              const on = active.has(`tl-gone-${i.id}`);
               return (
-                <li key={i.id} data-step={`tl-gone-${i.id}`} className={`rounded-xl px-2.5 py-1.5 text-[14px] text-muted line-through opacity-60 transition-all duration-500 motion-reduce:transition-none ${on ? "bg-accent/15 opacity-100 ring-2 ring-accent" : ""}`}>
+                <li key={i.id} data-step={`tl-gone-${i.id}`} className={`rounded-xl px-2.5 py-1.5 text-[14px] text-muted line-through transition-all duration-500 [overflow-wrap:anywhere] motion-reduce:transition-none ${on ? "bg-accent/15 ring-2 ring-accent" : ""}`}>
                   {i.name}
                 </li>
               );
             })}
           </ul>
         </div>
-      ))}
+      )}
+      {others.length > 0 && (
+        <p className="mt-3 px-2.5 text-[12px] text-muted">
+          Plus {others.length} {others.length === 1 ? "stop" : "stops"} for food, shops and getting around
+        </p>
+      )}
     </div>
   );
 }
 
-function StopRow({ item, marks, L }: { item: SnapItem; marks: Marks; L: Labels }) {
-  const target = `tl-${item.id}`;
-  const on = marks.active === target;
-  const isNew = marks.added.has(item.id);
-  const mv = marks.moved.get(item.id);
-  const rt = marks.retimed.get(item.id);
-  const rn = marks.renamed.get(item.id);
-  let badge: ReactNode = null;
-  if (isNew) badge = <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-on-accent">+ New</span>;
-  else if (mv) badge = <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">from {L.section(mv.from)}</span>;
-  const time = rt ? (
-    <>
-      {rt.from.startTime && <s className="text-muted">{rt.from.startTime}</s>}
-      {rt.from.startTime && " → "}
-      <span>{rt.to.startTime ?? "no set time"}</span>
-    </>
-  ) : (
-    item.startTime && <span className="text-muted">{item.startTime}</span>
-  );
+function StopRow({ stop, on, L }: { stop: StoryStop; on: boolean; L: Labels }) {
+  const { item, how, from } = stop;
   return (
     <li
-      data-step={target}
-      className={`rounded-xl px-2.5 py-2 transition-all duration-500 motion-reduce:transform-none motion-reduce:transition-none ${on ? "scale-[1.02] bg-accent/15 ring-2 ring-accent motion-reduce:scale-100" : ""}`}
+      data-step={`tl-${item.id}`}
+      className={`flex flex-wrap items-center gap-2 rounded-xl px-2.5 py-2 transition-all duration-500 motion-reduce:transform-none motion-reduce:transition-none ${on ? "scale-[1.02] bg-accent/15 ring-2 ring-accent motion-reduce:scale-100" : ""}`}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Notes can be long and hold links with no spaces: wrap anywhere, keep their line breaks, cap at 4 lines */}
-        <span className={`max-w-full min-w-0 text-[15px] leading-snug [overflow-wrap:anywhere] ${item.kind === "note" ? "line-clamp-4 whitespace-pre-line" : ""}`}>{item.name}</span>
-        {badge}
-      </div>
-      {(time || rn) && (
-        <p className="mt-0.5 text-[12px] tabular-nums [overflow-wrap:anywhere]">
-          {time}
-          {rn && <span className="text-muted">{time ? " · " : ""}was {rn.from}</span>}
-        </p>
-      )}
+      <span className="max-w-full min-w-0 text-[15px] leading-snug [overflow-wrap:anywhere]">{item.name}</span>
+      {how === "new" && <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-bold text-on-accent">+ New</span>}
+      {how === "list" && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] font-semibold text-accent">From your list</span>}
+      {how === "moved" && <span className="rounded-full border border-line px-2 py-0.5 text-[11px] text-muted">planned for {L.day(from!)}</span>}
     </li>
   );
 }
