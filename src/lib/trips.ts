@@ -457,6 +457,7 @@ export async function deleteTrip(id: string, opts: { server: boolean; leave?: st
   open.delete(id);
   await db.trips.delete(id);
   await db.regions.delete(id);
+  await db.dayMaps.where("tripId").equals(id).delete();
 }
 
 export function readTrip(doc: Y.Doc): TripState {

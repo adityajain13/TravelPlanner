@@ -49,6 +49,17 @@ export interface RouteRow {
   fetchedAt: number;
 }
 
+/** A day card's map picture, saved with its trip (see dayMaps.ts). */
+export interface DayMapRow {
+  id: string; // trip id | key
+  tripId: string;
+  key: string; // theme and the day's points
+  url: string;
+  pts: [number, number][];
+  savedAt: number;
+  shared: 0 | 1; // the trip on the server has it too
+}
+
 /** Walking area around a point (ring of [lng, lat]); own table, as routes' type is LegResult. */
 export interface WalkAreaRow {
   key: string;
@@ -67,6 +78,7 @@ export const db = new Dexie("travelplanner") as Dexie & {
   regions: EntityTable<RegionRow, "tripId">;
   routes: EntityTable<RouteRow, "key">;
   walkAreas: EntityTable<WalkAreaRow, "key">;
+  dayMaps: EntityTable<DayMapRow, "id">;
 };
 
 db.version(1).stores({
@@ -94,4 +106,13 @@ db.version(4).stores({
   regions: "tripId",
   routes: "key",
   walkAreas: "key", // "how far can I walk" rings (derived data, safe to clear)
+});
+
+db.version(5).stores({
+  trips: "id, updatedAt, startDate",
+  settings: "key",
+  regions: "tripId",
+  routes: "key",
+  walkAreas: "key",
+  dayMaps: "id, tripId",
 });

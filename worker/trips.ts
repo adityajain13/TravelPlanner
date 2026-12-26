@@ -138,6 +138,7 @@ async function deleteTrip(env: Env, session: Session, id: string): Promise<Respo
     if (archived.length) await env.ARCHIVE.delete(archived.map((p) => `receipts/${p.id}.jpg`));
     await env.DB.batch([
       env.DB.prepare("DELETE FROM receipt_photos WHERE trip_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM day_maps WHERE trip_id = ?").bind(id),
       env.DB.prepare("DELETE FROM trips WHERE id = ?").bind(id),
       env.DB.prepare("DELETE FROM trip_senders WHERE trip_id = ?").bind(id),
       env.DB.prepare("DELETE FROM trip_members WHERE trip_id = ?").bind(id),
@@ -249,23 +250,23 @@ async function resetShareLinks(env: Env, id: string): Promise<Response> {
   return json({ ok: true });
 }
 
+/** What this request may do with a trip, by its share link or its session (owners count as editors). */
+export async function roleFor(req: Request, env: Env, url: URL, id: string): Promise<Role | null> {
+  const share = url.searchParams.get("share");
+  if (share) {
+    const s = await verifyShareToken(env, share);
+    if (s?.tripId === id) return s.role;
+  }
+  const session = await getSession(req, env);
+  const a = session && (await access(env, session, id));
+  return a === "owner" ? "edit" : a || null;
+}
+
 async function handleSync(req: Request, env: Env, url: URL, id: string): Promise<Response> {
   if (req.headers.get("Upgrade") !== "websocket") return error(426, "Expected WebSocket");
   if (!isValidTripId(id)) return error(400, "Bad trip id");
 
-  let role: Role | null = null;
-  const share = url.searchParams.get("share");
-  if (share) {
-    const s = await verifyShareToken(env, share);
-    if (s?.tripId === id) role = s.role;
-  }
-  if (!role) {
-    const session = await getSession(req, env);
-    if (session) {
-      const a = await access(env, session, id);
-      if (a) role = a === "owner" ? "edit" : a;
-    }
-  }
+  const role = await roleFor(req, env, url, id);
   if (!role) return error(403, "No access to this trip");
 
   const stub = env.TRIP_ROOM.get(env.TRIP_ROOM.idFromName(id));

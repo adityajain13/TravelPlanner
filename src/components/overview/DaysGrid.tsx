@@ -9,13 +9,15 @@ import { useMiniMaps } from "./useMiniMaps";
 type Legs = Map<string, Map<string, { mode: TravelMode; state?: LegState }>>;
 
 /** Every day as a card: a horizontal swipe row on phones, a grid from small screens up. */
-export function DaysGrid({ sections, legs, subtitles, onGo }: { sections: SectionInfo[]; legs: Legs; subtitles?: Record<string, string>; onGo: (t: OverviewTarget) => void }) {
+export function DaysGrid({ tripId, readOnly, sections, legs, subtitles, onGo }: { tripId: string; readOnly: boolean; sections: SectionInfo[]; legs: Legs; subtitles?: Record<string, string>; onGo: (t: OverviewTarget) => void }) {
   const days = sections.filter((s) => s.kind === "day");
   const stops = days.reduce((n, s) => n + placesOf(s).length, 0);
   const [theme] = useTheme();
   const maps = useMiniMaps(
     days.map((s) => ({ key: s.key, points: dayCardOf(s, legs.get(s.writeKey ?? s.key)).points })),
     theme,
+    tripId,
+    !readOnly,
   );
   return (
     <Card title="Your days" aside={`${stops} stops · ${days.length} days`} className="order-4">

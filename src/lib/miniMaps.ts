@@ -8,12 +8,15 @@ import type { Theme } from "./theme";
 export interface MiniMap {
   url: string;
   pts: [number, number][];
+  /** Labels or icons failed to load: fine to show, not to save. */
+  partial?: boolean;
 }
 
 // Same box as the day card's panel (400 x 192 is about 2:1, the card's shape)
 const W = 400;
 const H = 192;
 const IDLE_TIMEOUT_MS = 8000;
+const REST_MS = 20_000;
 
 export function miniMapKey(points: [number, number][], theme: Theme): string {
   return `${theme}|${points.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(";")}`;
@@ -65,9 +68,23 @@ function whenIdle(m: MLMap): Promise<boolean> {
 
 // Snapshots run one at a time on the shared map
 let queue: Promise<unknown> = Promise.resolve();
+let resting: ReturnType<typeof setTimeout> | undefined;
 function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  clearTimeout(resting);
   const run = queue.then(job);
-  queue = run.catch(() => undefined);
+  const done = run.catch(() => undefined);
+  queue = done;
+  // Nothing to draw for a while: give the hidden map's memory back
+  void done.then(() => {
+    if (queue !== done) return;
+    clearTimeout(resting);
+    resting = setTimeout(() => {
+      const old = map;
+      const box = host;
+      map = host = null;
+      void old?.then((m) => (m.remove(), box?.remove())).catch(() => undefined);
+    }, REST_MS);
+  });
   return run;
 }
 
@@ -96,16 +113,22 @@ async function render(points: [number, number][], theme: Theme): Promise<MiniMap
         [w, s],
         [e, n],
       ],
-      { padding: 30, maxZoom: 15, duration: 0 },
+      { padding: 40, maxZoom: 15, duration: 0 },
     );
   }
-  if (!(await whenIdle(m))) return null;
+  // The map also goes idle when its tiles failed, which would save an empty picture
+  let failed: "tiles" | "labels" | null = null;
+  const onError = (e: { tile?: unknown; sourceId?: string }) => (failed = e.tile || e.sourceId ? "tiles" : (failed ?? "labels"));
+  m.on("error", onError as never);
+  const ok = await whenIdle(m);
+  m.off("error", onError as never);
+  if (!ok || (failed as string | null) === "tiles") return null;
   const url = m.getCanvas().toDataURL("image/jpeg", 0.8);
   const pts = points.map((p) => {
     const q = m.project(p);
     return [q.x / W, q.y / H] as [number, number];
   });
-  return { url, pts };
+  return failed ? { url, pts, partial: true } : { url, pts };
 }
 
 const cache = new Map<string, Promise<MiniMap | null>>();

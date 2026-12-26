@@ -11,6 +11,7 @@ import { QuickLinks } from "./QuickLinks";
 import { TimeLapseCard } from "./TimeLapseCard";
 
 export interface OverviewContentProps {
+  tripId: string;
   state: TripState;
   /** Day and list sections (no orphans). */
   sections: SectionInfo[];
@@ -25,7 +26,7 @@ export interface OverviewContentProps {
 }
 
 /** The overview's body. Kept separate from the portal so it can be rendered on the server. */
-export function OverviewContent({ state, sections, legs, lines, spent, today, readOnly, onGo, onTimeLapse }: OverviewContentProps) {
+export function OverviewContent({ tripId, state, sections, legs, lines, spent, today, readOnly, onGo, onTimeLapse }: OverviewContentProps) {
   const { meta } = state;
   const o = overviewOf(state, sections, today);
   const { pct, trendingOver } = budgetPace(meta.budget, spent, o.phase, o.dayIdx, o.dayCount);
@@ -46,7 +47,7 @@ export function OverviewContent({ state, sections, legs, lines, spent, today, re
         </div>
         {/* Days run the full width under both columns (a long trip would otherwise trail far below the left column) */}
         <div className="order-4 lg:order-none lg:col-span-2">
-          <DaysGrid sections={sections} legs={legs} subtitles={meta.subtitles} onGo={onGo} />
+          <DaysGrid tripId={tripId} readOnly={readOnly} sections={sections} legs={legs} subtitles={meta.subtitles} onGo={onGo} />
         </div>
       </div>
     </div>

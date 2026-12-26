@@ -46,6 +46,7 @@ import { useIsPhone, useTravelMode } from "../lib/travelMode";
 import { useSettings } from "../lib/settings";
 import { ORPHAN, sectionLabels } from "../lib/itinerary";
 import { useInbox } from "../hooks/useInbox";
+import { useDayMaps } from "../hooks/useDayMaps";
 import { useItinerary } from "../hooks/useItinerary";
 import { useTripUpkeep } from "../hooks/useTripUpkeep";
 import { useFlightStatus } from "../lib/flightStatus";
@@ -306,6 +307,9 @@ export function TripPage() {
   const autoOn = settings.timing === "auto";
   const { view, flights, legResults, routes, legsBySection, timed } =
     useItinerary(state, { focus, dayDraft, autoOn, viewing, doc, canSave: !readOnly });
+
+  // The overview's day maps load (or get drawn and saved) in the background
+  useDayMaps({ tripId: id, sections: view?.sections, legs: legsBySection, theme, canSave: !readOnly, draw: !travelOn });
 
   // The times the plan shows (auto times included), for a receipt's stop to slot in by time
   const planTimes = useMemo(() => {
@@ -916,6 +920,7 @@ export function TripPage() {
         {showOverview && (
           <OverviewScreen onClose={() => setShowOverview(false)}>
             <OverviewContent
+              tripId={id!}
               state={state}
               sections={overviewSections}
               legs={legsBySection}
@@ -1477,6 +1482,7 @@ export function TripPage() {
       {showOverview && (
         <OverviewScreen onClose={() => setShowOverview(false)}>
           <OverviewContent
+              tripId={id!}
             state={state}
             sections={overviewSections}
             legs={legsBySection}

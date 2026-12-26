@@ -27,6 +27,8 @@ function sketchPoints(points: [number, number][]): (readonly [number, number])[]
  * With `mini` (a real map snapshot), the same marks sit on the picture instead.
  */
 export function RouteSketch({ points, color, mini, className = "h-24" }: { points: [number, number][]; color: string; mini?: MiniMap; className?: string }) {
+  // A map that was there from the start just shows; one that arrives later fades in over the sketch
+  const [instant] = useState(!!mini);
   if (!points.length) return null;
   const vw = mini ? MINI_W : W;
   const vh = mini ? MINI_H : H;
@@ -36,7 +38,7 @@ export function RouteSketch({ points, color, mini, className = "h-24" }: { point
   const last = pts.length - 1;
   return (
     <div className={`relative ${className} overflow-hidden rounded-xl bg-surface-2`}>
-      {mini && <MiniImage key={mini.url} url={mini.url} />}
+      {mini && <MiniImage key={mini.url} url={mini.url} instant={instant} />}
       <svg viewBox={`0 0 ${vw} ${vh}`} className={mini ? "absolute inset-0 size-full" : "size-full"} preserveAspectRatio={mini ? "xMidYMid slice" : undefined} aria-hidden>
         {pts.length === 1 && <circle cx={mini ? pts[0][0] : W / 2} cy={mini ? pts[0][1] : H / 2} r={6 * s} fill={color} />}
         {pts.length > 1 && (
@@ -64,7 +66,7 @@ export function RouteSketch({ points, color, mini, className = "h-24" }: { point
 }
 
 /** The snapshot fades in once it has loaded; the sketch underneath shows until then. */
-function MiniImage({ url }: { url: string }) {
-  const [loaded, setLoaded] = useState(false);
+function MiniImage({ url, instant }: { url: string; instant: boolean }) {
+  const [loaded, setLoaded] = useState(instant);
   return <img src={url} alt="" onLoad={() => setLoaded(true)} className={`absolute inset-0 size-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"}`} />;
 }
