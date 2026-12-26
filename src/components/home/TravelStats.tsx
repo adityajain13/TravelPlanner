@@ -231,6 +231,7 @@ export function TravelStats({ trips, today, ref }: { trips: TripIndexRow[]; toda
           hidden={manual.filter((p) => p.kind === "hidden")}
           empty={!manual.some((p) => p.kind !== "hidden")}
           onAdd={add}
+          onAddAll={addAll}
           onRemove={remove}
           onClose={() => setDialog(false)}
         />

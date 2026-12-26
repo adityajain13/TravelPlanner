@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Globe2, Loader2, MapPin, Search, X } from "lucide-react";
+import { ChevronRight, ClipboardList, Globe2, Loader2, MapPin, Search, X } from "lucide-react";
 import { Modal } from "../Modal";
 import { hasCoords, resolveDestination, type Destination } from "../../lib/destinations";
 import { cityKey, countryKey, countryName, placeKey, type PlaceEntry, type VisitedPlace } from "../../lib/visited";
@@ -8,6 +8,8 @@ import { isArea, noteFor, resultName, searchBeen, type Result } from "../../lib/
 import { suggestionPlace } from "../../lib/google";
 import { useListKeys } from "../../lib/useListKeys";
 import { reverse } from "../../lib/tripCities";
+import type { ListRow } from "../../lib/beenList";
+import { PasteList } from "./PasteList";
 
 const CLOSED_KEY = "tp-been-closed";
 function readClosed(): string[] {
@@ -30,6 +32,7 @@ export function PlacesBeen({
   hidden: hiddenRows,
   empty,
   onAdd,
+  onAddAll,
   onRemove,
   onClose,
 }: {
@@ -42,6 +45,7 @@ export function PlacesBeen({
   /** No manual places yet: show the hint. */
   empty: boolean;
   onAdd: (p: VisitedPlace) => void;
+  onAddAll: (ps: VisitedPlace[]) => void;
   onRemove: (id: string) => void;
   onClose: () => void;
 }) {
@@ -49,6 +53,7 @@ export function PlacesBeen({
   const [results, setResults] = useState<Result[]>([]);
   const [status, setStatus] = useState<"idle" | "searching" | "done" | "none">("idle");
   const [picking, setPicking] = useState(false);
+  const [pasting, setPasting] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -189,6 +194,18 @@ export function PlacesBeen({
     setPicking(false);
   }
 
+  /** A pasted list, saved in one go, with any countries it brings along. */
+  const addList = (rows: ListRow[]) => {
+    clearFilter();
+    const known = new Set([...countries.map((e) => e.key), ...rows.filter((r) => r.kind === "country").map((r) => r.cc)]);
+    const extra = [...new Set(rows.map((r) => r.cc))].filter((cc) => !known.has(cc));
+    const now = Date.now();
+    onAddAll([
+      ...rows.map((r): VisitedPlace => ({ id: newId(), name: r.name, kind: r.kind, cc: r.cc, ...(r.lat != null ? { lat: r.lat, lng: r.lng } : {}), addedAt: now })),
+      ...extra.map((cc): VisitedPlace => ({ id: newId(), name: countryName(cc), kind: "country", cc, addedAt: now })),
+    ]);
+  };
+
   /** A Google result: its pin, country and full name come from one more lookup. */
   async function pickGoogle(r: Extract<Result, { type: "google" }>) {
     if (r.kind === "country" && r.cc) return pick({ name: countryName(r.cc), context: "", kind: "country", countryCode: r.cc });
@@ -287,6 +304,15 @@ export function PlacesBeen({
             <p className="mt-2 flex items-center gap-2 text-sm text-muted">
               <Loader2 className="size-4 animate-spin" /> Adding…
             </p>
+          )}
+          {pasting ? (
+            <PasteList countries={countries} cities={cities} places={places} onAdd={addList} onDone={() => setPasting(false)} />
+          ) : (
+            !showResults && (
+              <button type="button" onClick={() => setPasting(true)} className="mt-2 flex items-center gap-1.5 rounded-full px-2 py-1 text-[13px] font-semibold text-muted hover:text-fg">
+                <ClipboardList className="size-3.5" aria-hidden /> Paste a list
+              </button>
+            )
           )}
           {empty && <p className="mt-3 text-sm text-muted">Been somewhere before you used Atlas? Add it here.</p>}
         </div>
