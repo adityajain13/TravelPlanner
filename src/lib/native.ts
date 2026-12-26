@@ -4,6 +4,11 @@ interface AtlasAndroid {
   setReminders(json: string): void;
   /** What was shared into the app / photographed from the widget, once: JSON {type:"image", dataUrl, name, mime} | {type:"text", text} | "" */
   takeShared(): string;
+  /** Saving a file from the page, in pieces: begin, add (base64) until done, then share it or put it in the gallery. Newer apps only. */
+  beginFile?(name: string, mime: string): boolean;
+  addToFile?(base64: string): boolean;
+  shareFile?(): void;
+  saveFile?(): boolean;
 }
 
 declare global {
@@ -122,3 +127,29 @@ export async function sharedFile(s: Extract<Shared, { type: "image" }>): Promise
   const blob = await (await fetch(s.dataUrl)).blob();
   return new File([blob], s.name || "receipt.jpg", { type: s.mime || blob.type || "image/jpeg" });
 }
+
+/** Whether this app can take a file from the page (web views can't download or share one themselves). */
+export const canKeepFiles = () => !!native()?.beginFile;
+
+const PIECE = 768 * 1024; // a multiple of 3, so the pieces' base64 joins up
+let handed: File | null = null;
+/** Gives the app a file, for shareKept and saveKept. */
+export async function handOver(file: File): Promise<boolean> {
+  const app = native();
+  if (!app?.beginFile || !app.addToFile) return false;
+  if (handed === file) return true;
+  if (!app.beginFile(file.name, file.type)) return false;
+  for (let i = 0; i < file.size; i += PIECE) {
+    const url = await new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result as string);
+      r.onerror = () => reject(r.error);
+      r.readAsDataURL(file.slice(i, i + PIECE));
+    });
+    if (!app.addToFile(url.slice(url.indexOf(",") + 1))) return false;
+  }
+  handed = file;
+  return true;
+}
+export const shareKept = () => native()?.shareFile?.();
+export const saveKept = () => !!native()?.saveFile?.();

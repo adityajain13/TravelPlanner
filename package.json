@@ -34,6 +34,7 @@
     "lib0": "^0.2.119",
     "lucide-react": "^1.61.0",
     "maplibre-gl": "^6.16.0",
+    "mediabunny": "^1.66.8",
     "nanoid": "^6.0.2",
     "pdfjs-dist": "^6.4.299",
     "postal-mime": "^4.1.4",

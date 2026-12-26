@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type * as Y from "yjs";
-import { Pause, Play, RotateCcw } from "lucide-react";
+import { Clapperboard, Pause, Play, RotateCcw } from "lucide-react";
 import { diffSnapshots, liveSnapshot, readSnapshots, type BookingChange, type SnapBooking, type SnapshotDiff } from "../../lib/snapshots";
 import { readTrip, snapshotTrip } from "../../lib/trips";
 import { historyArray } from "../../lib/history";
@@ -14,6 +14,7 @@ import { airportsNow, flightAirports, flightArc, flightInstant, loadAirports } f
 import { GettingReady } from "./GettingReady";
 import { EmptyState } from "../EmptyState";
 
+const SaveVideo = lazy(() => import("./SaveVideo").then((m) => ({ default: m.SaveVideo })));
 const LapseMap = lazy(() => import("./LapseMap").then((m) => ({ default: m.LapseMap })));
 
 /*
@@ -90,10 +91,13 @@ export function TimeLapse({ tripId, doc, today, readOnly, view }: { tripId: stri
     return [...out.values()];
   }, [trip.reservations, airports]);
   const [sightsOnly, setSightsOnly] = useState(false);
-  const fresh = useMemo(
-    () => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly, passing: new Set([...facts].filter(([, f]) => f.waypoint).map(([id]) => id)), bookings: trip.reservations, flights }) : []),
-    [after, story, trip.meta.dayColors, trip.reservations, flights, doc, tick, sightsOnly, facts],
+  const stopsFor = useCallback(
+    (only: boolean) => (after && story ? lapseStops(after, story, trip.meta.dayColors, savedPaths(doc), { sightsOnly: only, passing: new Set([...facts].filter(([, f]) => f.waypoint).map(([id]) => id)), bookings: trip.reservations, flights }) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [after, story, trip.meta.dayColors, trip.reservations, flights, doc, tick, facts],
   );
+  const fresh = useMemo(() => stopsFor(sightsOnly), [stopsFor, sightsOnly]);
+  const [saving, setSaving] = useState(false);
   const hasBoth = !!story?.days.some((d) => d.stops.length) && !!story?.days.some((d) => d.others.length);
 
   // The map loads when it's first looked at, not behind the other page
@@ -154,6 +158,14 @@ export function TimeLapse({ tripId, doc, today, readOnly, view }: { tripId: stri
                 <EmptyState art="compass" title="No pins to play">Stops with a place on the map show up here.</EmptyState>
               </div>
             )}
+            {stops.length > 1 && (
+              <button
+                onClick={() => (setPlaying(false), setSaving(true))}
+                className="absolute top-3 left-3 z-10 flex items-center gap-1.5 rounded-full bg-bg/80 px-3 py-2 text-[13px] font-semibold text-muted backdrop-blur hover:text-fg"
+              >
+                <Clapperboard className="size-4" aria-hidden /> Save video
+              </button>
+            )}
             {hasBoth && (
               <button
                 aria-pressed={sightsOnly}
@@ -201,6 +213,18 @@ export function TimeLapse({ tripId, doc, today, readOnly, view }: { tripId: stri
             </div>
           )}
         </div>
+      )}
+
+      {saving && (
+        <Suspense fallback={null}>
+          <SaveVideo
+            title={trip.meta.title || "My trip"}
+            stopsFor={stopsFor}
+            hasBoth={hasBoth}
+            caption={(all, n) => captionOf(n > 0 ? all[Math.min(n, all.length) - 1] : undefined, n > all.length, all, story.days.length, cities, L)}
+            onClose={() => setSaving(false)}
+          />
+        </Suspense>
       )}
 
       {view === "changes" && before && diff && (
@@ -263,15 +287,16 @@ export function TimeLapse({ tripId, doc, today, readOnly, view }: { tripId: stri
   );
 }
 
-/** Under the map: the day and city, and the sight that just landed. At the end, the trip in one line. */
-function Caption({ cur, done, stops, days, cities, L }: { cur?: LapseStop; done: boolean; stops: LapseStop[]; days: number; cities: CityHit[]; L: Labels }) {
+/** The two lines under the map: the day and city, and the stop that just landed. At the end, the trip in one line. */
+function captionOf(cur: LapseStop | undefined, done: boolean, stops: LapseStop[], days: number, cities: CityHit[], L: Labels): [string, string] {
+  if (!cur) return ["The whole trip", "Stop by stop"];
+  if (!done) return [[L.dayTitle(cur.date), cityOf(cur.lat, cur.lng, cities)?.name].filter(Boolean).join(" · "), cur.name];
   const sights = new Set(stops.filter((s) => s.type === "sight").map((s) => s.name)).size;
-  const city = cur && cityOf(cur.lat, cur.lng, cities)?.name;
-  const [top, main] = !cur
-    ? ["The whole trip", "Stop by stop"]
-    : done
-      ? ["That was the trip", [sights > 0 && `${sights} ${sights === 1 ? "sight" : "sights"}`, stops.some((s) => s.type !== "sight") && `${stops.length} stops`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")]
-      : [[L.dayTitle(cur.date), city].filter(Boolean).join(" · "), cur.name];
+  return ["That was the trip", [sights > 0 && `${sights} ${sights === 1 ? "sight" : "sights"}`, stops.some((s) => s.type !== "sight") && `${stops.length} stops`, cities.length > 1 && `${cities.length} cities`, `${days} days`].filter(Boolean).join(" · ")];
+}
+
+function Caption({ cur, done, stops, days, cities, L }: { cur?: LapseStop; done: boolean; stops: LapseStop[]; days: number; cities: CityHit[]; L: Labels }) {
+  const [top, main] = captionOf(cur, done, stops, days, cities, L);
   return (
     <div aria-live="polite" className="min-w-0 flex-1">
       <p className="truncate text-[12px] text-muted">{top}</p>

@@ -28,9 +28,9 @@ export function ChangesScreen({ first, canLapse, tripId, doc, state, today, read
   const [lapse, setLapse] = useState(tab !== "log");
   if (tab !== "log" && !lapse) setLapse(true);
 
-  // Escape closes the screen (the confirm dialog, when up, takes its own Escape first)
+  // Escape closes the screen, unless a dialog is open over it
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector('[role="dialog"][aria-modal="true"]') && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
