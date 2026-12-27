@@ -71,9 +71,6 @@ export async function makeVideo({ stops, shape, speed, quality, fps, theme, titl
   const bitrate = bitrateFor(quality, fps);
   const scale = long / Math.max(W, H);
   const shots = planShots(stops, W, H);
-  await loadTiles(tilesFor(shots, W, H), signal, (p) => onProgress(p, true));
-  await document.fonts?.ready;
-  signal.throwIfAborted();
 
   const box = document.createElement("div");
   box.style.cssText = `position:fixed;left:-10000px;top:0;width:${W}px;height:${H}px;pointer-events:none`;
@@ -83,6 +80,17 @@ export async function makeVideo({ stops, shape, speed, quality, fps, theme, titl
   let map: maplibregl.Map | undefined;
   let sink: Sink | null = null;
   try {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = W < H ? [short, long] : [long, short];
+    // First of all, so the Android app keeps this going from the start, wherever you are
+    const name = `${title.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || "Trip"} time-lapse.mp4`;
+    const out = (sink = await openSink(canvas, name, { width: canvas.width, height: canvas.height, fps, bitrate }));
+    if (!out) throw new Error("no encoder");
+
+    await loadTiles(tilesFor(shots, W, H), signal, (p) => onProgress(p, true));
+    await document.fonts?.ready;
+    signal.throwIfAborted();
+
     const style = lapseStyle(theme);
     map = new maplibregl.Map({
       container: box,
@@ -99,14 +107,8 @@ export async function makeVideo({ stops, shape, speed, quality, fps, theme, titl
     addLayers(m, isDark(theme));
     const roads = roadsFor(stops);
 
-    const canvas = document.createElement("canvas");
-    [canvas.width, canvas.height] = W < H ? [short, long] : [long, short];
     const g = canvas.getContext("2d", { alpha: false })!;
     const look = overlay(g, W, H, title);
-
-    const name = `${title.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || "Trip"} time-lapse.mp4`;
-    const out = (sink = await openSink(canvas, name, { width: canvas.width, height: canvas.height, fps, bitrate }));
-    if (!out) throw new Error("no encoder");
 
     // A phone can take the graphics away while the app is off screen. The map puts itself back when they return
     let lost = false;
@@ -197,7 +199,7 @@ export async function makeVideo({ stops, shape, speed, quality, fps, theme, titl
       await out.add(false);
       if (f % 4 === 0) {
         onProgress(f / total, false);
-        out.progress(0.1 + (f / total) * 0.9);
+        out.progress(f / total);
         await turn();
       }
     }

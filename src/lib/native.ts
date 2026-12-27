@@ -13,6 +13,10 @@ interface AtlasAndroid {
   videoEnd?(): number;
   videoCancel?(): void;
   fileSize?(): number;
+  /** Build 10 on: swiped away, the app finishes the video and puts it in the gallery itself. */
+  videoGoesOn?(): boolean;
+  /** The finished video is in the gallery already. */
+  isSaved?(): boolean;
   /** The finished file: play, share, or put in the gallery. */
   openFile?(): boolean;
   shareFile?(): void;

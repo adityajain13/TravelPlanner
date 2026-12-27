@@ -26,15 +26,16 @@ export function VideoStatus() {
   }, [making]);
 
   if (!job) return null;
-  // Loading the map is the first tenth
-  const pct = making ? Math.round((job.loading ? job.share * 0.1 : 0.1 + job.share * 0.9) * 100) : 100;
+  // How much of the video is made. Loading the map comes before that, and has no say in it
+  const loading = making && job.loading;
+  const pct = making ? (loading ? 0 : Math.round(job.share * 100)) : 100;
 
   if (!open)
     return (
       <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-[95] flex -translate-x-1/2 items-center rounded-full border border-line bg-surface text-[14px] font-semibold whitespace-nowrap shadow-xl">
         <button onClick={() => showVideo(true)} className={`flex items-center gap-2 py-2.5 pl-4 tabular-nums hover:text-accent ${making ? "pr-4" : "pr-1"}`}>
           <Clapperboard className="size-4 text-accent" aria-hidden />
-          {making ? `Making your video · ${pct}%` : job.phase === "done" ? "Your video is ready" : "The video didn't work out"}
+          {loading ? "Loading the map" : making ? `Making your video · ${pct}%` : job.phase === "done" ? "Your video is ready" : "The video didn't work out"}
         </button>
         {!making && (
           <button onClick={dropVideo} aria-label="Dismiss" className="grid size-10 place-items-center rounded-full text-muted hover:text-fg">
@@ -53,14 +54,14 @@ export function VideoStatus() {
           <div role="status">
             <p className="text-[15px] font-semibold">{job.loading ? "Loading the map" : "Making your video"}</p>
             <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-2">
-              <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${pct}%` }} />
+              {loading ? <div className="h-full rounded-full bg-accent/40 motion-safe:animate-pulse" /> : <div className="h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${pct}%` }} />}
             </div>
             <p className="mt-2 text-[13px] text-muted tabular-nums">
-              {pct}%{job.left != null && ` · ${leftText(job.left)}`}
+              {loading ? "Then it starts on the video" : `${pct}%${job.left != null ? ` · ${leftText(job.left)}` : ""}`}
             </p>
           </div>
           <p className="mt-4 text-[14px] text-muted">
-            {app ? "You can leave the app. A notification shows how it's going." : phone ? "You can use the rest of the site, but keep this page on screen." : "You can keep using the site, or switch to another tab."}
+            {app?.videoGoesOn?.() ? "You can close the app. The video goes to your gallery when it's done, and a notification tells you." : app ? "You can leave the app, but don't swipe it away. A notification shows how it's going." : phone ? "You can use the rest of the site, but keep this page on screen." : "You can keep using the site, or switch to another tab."}
           </p>
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" onClick={cancelVideo} className={other}>
@@ -109,6 +110,9 @@ function Done({ result, note, setNote }: { result: import("./sinks").VideoResult
     };
   }, [here, result.bytes]);
   const src = here ? here.url : lent;
+  // Finished while you were somewhere else: the app put it in the gallery already
+  const saved = !here && !!nativeVideo()?.isSaved?.();
+  const says = note ?? (saved ? "Saved to your gallery, in Atlas Journeys." : null);
   const canShare = !here || !!navigator.canShare?.({ files: [here.file] });
   const save = () => {
     if (!here) return setNote(saveKept() ? "Saved to your gallery, in Atlas Journeys." : "Couldn't save the video. Try Share instead.");
@@ -141,9 +145,9 @@ function Done({ result, note, setNote }: { result: import("./sinks").VideoResult
           <Download className="size-4" /> Save
         </button>
       </div>
-      {note && (
+      {says && (
         <p role="status" className="text-[14px] text-muted">
-          {note}
+          {says}
         </p>
       )}
     </div>
