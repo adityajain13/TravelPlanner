@@ -14,16 +14,16 @@ import { addLayers, ICONS, lapseStyle, layWay, loadTiles, restMs, roadsFor, show
 
 type Pt = [number, number];
 export type Shape = "tall" | "wide";
-/** "quick": 720p, which is what WhatsApp sends anyway. "sharp": more detail, about twice the wait. */
-export type Quality = "quick" | "sharp";
+export type Quality = "720p" | "1080p";
 export type { VideoResult };
 /** Laid out like a phone or laptop screen, then drawn larger. */
 const SIZE: Record<Shape, [number, number]> = { tall: [432, 768], wide: [960, 540] };
-/** Every side comes out a multiple of 16: many phones' encoders take nothing else (which rules out 1080). */
-const PIXELS: Record<Quality, { long: number; fps: number; bitrate: number }> = {
-  quick: { long: 1280, fps: 24, bitrate: 3_000_000 },
-  sharp: { long: 1792, fps: 30, bitrate: 6_000_000 },
+/** Every side is a multiple of 16: many phones' encoders take nothing else, so 1080 becomes 1088. */
+const PIXELS: Record<Quality, { long: number; short: number; bitrate: number }> = {
+  "720p": { long: 1280, short: 720, bitrate: 3_000_000 },
+  "1080p": { long: 1920, short: 1088, bitrate: 6_000_000 },
 };
+const FPS = 24;
 /** Starts with a breath, ends on the whole trip. */
 const START_MS = 600;
 const END_S = 3;
@@ -63,7 +63,8 @@ const TOO_LONG_MS = 4000;
 
 export async function makeVideo({ stops, shape, speed, quality, theme, title, caption, signal, onProgress }: VideoOptions): Promise<VideoResult> {
   const [W, H] = SIZE[shape];
-  const { long, fps, bitrate } = PIXELS[quality];
+  const { long, short, bitrate } = PIXELS[quality];
+  const fps = FPS;
   const scale = long / Math.max(W, H);
   const shots = planShots(stops, W, H);
   await loadTiles(tilesFor(shots, W, H), signal, (p) => onProgress(p, true));
@@ -95,8 +96,7 @@ export async function makeVideo({ stops, shape, speed, quality, theme, title, ca
     const roads = roadsFor(stops);
 
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(W * scale);
-    canvas.height = Math.round(H * scale);
+    [canvas.width, canvas.height] = W < H ? [short, long] : [long, short];
     const g = canvas.getContext("2d", { alpha: false })!;
     const look = overlay(g, W, H, title);
 
@@ -180,7 +180,7 @@ export async function makeVideo({ stops, shape, speed, quality, theme, title, ca
 
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.drawImage(m.getCanvas(), 0, 0, canvas.width, canvas.height);
-      g.setTransform(scale, 0, 0, scale, 0, 0);
+      g.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       const place = (p: Pt) => {
         // The copy of the world that's in view
         const q = m.project([p[0] + 360 * Math.round((m.getCenter().lng - p[0]) / 360), p[1]]);

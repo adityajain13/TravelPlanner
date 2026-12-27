@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Clapperboard, Download, Play, Share2, X } from "lucide-react";
-import { nativeVideo, saveKept, shareKept } from "../../lib/native";
+import { APP_VIDEO, nativeVideo, saveKept, shareKept } from "../../lib/native";
 import { cancelVideo, dropVideo, showVideo, useVideoJob } from "../../lib/videoJob";
 import { Modal } from "../Modal";
+import { VideoPlayer } from "../VideoPlayer";
 
 const main = "flex items-center justify-center gap-2 rounded-full bg-accent px-5 py-2.5 text-[15px] font-bold text-on-accent";
 const other = "flex items-center justify-center gap-2 rounded-full border border-line px-5 py-2.5 text-[15px] font-semibold hover:text-accent";
@@ -82,6 +83,8 @@ export function VideoStatus() {
 function Done({ result, note, setNote }: { result: import("./sinks").VideoResult; note: string | null; setNote: (s: string) => void }) {
   const mb = `${Math.max(1, Math.round(result.bytes / 1e6))} MB`;
   const here = "file" in result ? result : null;
+  // The app lends the page its file to play; if that fails, the phone's own player does it
+  const [unplayable, setUnplayable] = useState(false);
   const canShare = !here || !!navigator.canShare?.({ files: [here.file] });
   const save = () => {
     if (!here) return setNote(saveKept() ? "Saved to your gallery, in Atlas Journeys." : "Couldn't save the video. Try Share instead.");
@@ -92,12 +95,12 @@ function Done({ result, note, setNote }: { result: import("./sinks").VideoResult
   };
   return (
     <div className="space-y-4">
-      {here ? (
-        <video src={here.url} controls playsInline className="max-h-[55dvh] w-full rounded-2xl bg-black" />
-      ) : (
+      {unplayable ? (
         <button type="button" onClick={() => !nativeVideo()?.openFile() && setNote("There's no app on this phone to play it with.")} className={`${other} w-full`}>
           <Play className="size-4" /> Watch
         </button>
+      ) : (
+        <VideoPlayer src={here ? here.url : `${APP_VIDEO}?${result.bytes}`} label="Your time-lapse" onError={() => !here && setUnplayable(true)} />
       )}
       <div className="flex items-center justify-end gap-2">
         <p className="mr-auto text-[13px] text-muted">{mb}</p>

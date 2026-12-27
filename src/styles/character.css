@@ -107,3 +107,36 @@ select[aria-invalid="true"] {
     animation: none;
   }
 }
+
+/* The video player's slider (VideoPlayer.tsx): a thin line that's easy to grab */
+.video-bar {
+  height: 28px;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.video-bar::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 9px;
+  background: linear-gradient(to right, var(--accent) var(--at), rgb(255 255 255 / 0.35) var(--at));
+}
+.video-bar::-moz-range-track {
+  height: 4px;
+  border-radius: 9px;
+  background: linear-gradient(to right, var(--accent) var(--at), rgb(255 255 255 / 0.35) var(--at));
+}
+.video-bar::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  appearance: none;
+  border-radius: 50%;
+  background: #fff;
+}
+.video-bar::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}

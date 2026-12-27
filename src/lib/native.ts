@@ -141,3 +141,6 @@ type VideoApp = Required<Pick<AtlasAndroid, "videoBegin" | "videoFrame" | "video
 export const nativeVideo = () => (window.AtlasAndroid?.videoBegin ? (window.AtlasAndroid as AtlasAndroid & VideoApp) : undefined);
 export const shareKept = () => native()?.shareFile?.();
 export const saveKept = () => !!native()?.saveFile?.();
+
+/** Where the Android app serves the video it just made to the page. */
+export const APP_VIDEO = `${import.meta.env.BASE_URL}_app/video.mp4`;

@@ -26,7 +26,7 @@ export function SaveVideo({ title, stopsFor, hasBoth, caption, onClose }: Props)
   const [theme] = useTheme();
   const [sights, setSights] = useState(hasBoth);
   const [shape, setShape] = useState<Shape>(() => (window.innerWidth < window.innerHeight ? "tall" : "wide"));
-  const [quality, setQuality] = useState<Quality>(() => (Math.min(window.innerWidth, window.innerHeight) < 700 ? "quick" : "sharp"));
+  const [quality, setQuality] = useState<Quality>(() => (Math.min(window.innerWidth, window.innerHeight) < 700 ? "720p" : "1080p"));
   const stops = useMemo(() => stopsFor(sights), [stopsFor, sights]);
   const ms = useMemo(() => replayMs(stops, shape), [stops, shape]);
   const speeds = [4, 2, 1].filter((s, i) => i === 0 || videoSeconds(ms, s) <= MAX_S);
@@ -70,7 +70,7 @@ export function SaveVideo({ title, stopsFor, hasBoth, caption, onClose }: Props)
             <Chips label="Length" options={speeds.map((s) => ({ key: String(s), label: clock(videoSeconds(ms, s)) }))} isOn={(k) => Number(k) === speed} onPick={(k) => setPicked(Number(k))} />
           </Choice>
           <Choice label="Quality">
-            <Chips label="Quality" options={[{ key: "quick" as const, label: "Quicker, 720p" }, { key: "sharp" as const, label: "Sharper" }]} isOn={(k) => k === quality} onPick={setQuality} />
+            <Chips label="Quality" options={[{ key: "720p" as const, label: "720p" }, { key: "1080p" as const, label: "1080p" }]} isOn={(k) => k === quality} onPick={setQuality} />
           </Choice>
           <div className="flex items-center justify-between gap-3">
             <p className="text-[13px] text-muted">Up to {Math.ceil(videoMegabytes(seconds, quality))} MB</p>
