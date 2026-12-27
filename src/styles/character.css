@@ -86,3 +86,24 @@
   font-size: 12px;
   box-shadow: 0 0 0 1px var(--line);
 }
+
+/* A field that needs fixing, and the message by it (FormErrors.tsx) */
+input[aria-invalid="true"],
+textarea[aria-invalid="true"],
+select[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.form-error {
+  animation: form-error 0.18s ease-out both;
+}
+@keyframes form-error {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .form-error {
+    animation: none;
+  }
+}

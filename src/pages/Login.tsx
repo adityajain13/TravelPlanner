@@ -4,10 +4,11 @@ import { Logo } from "../components/Logo";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import "../styles/home.css";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { ArrowLeft, Loader2, Mail, Users } from "lucide-react";
+import { ArrowLeft, CircleAlert, Loader2, Mail, Users } from "lucide-react";
 import { api, useSession } from "../lib/api";
 import { inputCls } from "../components/ui";
 import { shake } from "../components/motion";
+import { messageFor } from "../components/FormErrors";
 
 /** Sign-out leaves a goodbye for the next sign-in page (see Home). Read here; cleared on mount. */
 function readBye(): Greeting | null {
@@ -232,8 +233,17 @@ function InviteCard({ invite, busy, onAccept }: { invite: { email: string; title
 
 /** Step 1: the email address to send a code to. */
 function EmailStep({ email, busy, onEmailChange, onSubmit, inputRef }: { email: string; busy: boolean; onEmailChange: (v: string) => void; onSubmit: (e: React.FormEvent) => void; inputRef: RefObject<HTMLInputElement | null> }) {
+  const [wrong, setWrong] = useState<string | null>(null);
+  const submit = (e: React.FormEvent) => {
+    const field = inputRef.current;
+    if (!field || field.validity.valid) return onSubmit(e);
+    e.preventDefault();
+    setWrong(messageFor(field));
+    field.focus();
+    shake(field);
+  };
   return (
-    <form onSubmit={onSubmit} className="space-y-3">
+    <form onSubmit={submit} noValidate className="space-y-3">
       <input
         ref={inputRef}
         type="email"
@@ -241,10 +251,17 @@ function EmailStep({ email, busy, onEmailChange, onSubmit, inputRef }: { email: 
         autoFocus
         autoComplete="email"
         value={email}
-        onChange={(e) => onEmailChange(e.target.value)}
+        onChange={(e) => (setWrong(null), onEmailChange(e.target.value))}
+        aria-invalid={!!wrong}
+        aria-describedby={wrong ? "email-error" : undefined}
         placeholder="you@example.com"
         className={inputCls}
       />
+      {wrong && (
+        <p id="email-error" role="alert" className="form-error flex items-center gap-1.5 text-[14px] font-semibold text-danger">
+          <CircleAlert className="size-4 shrink-0" aria-hidden /> {wrong}
+        </p>
+      )}
       <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 font-semibold text-on-accent disabled:opacity-60">
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Mail className="size-4" />} Email me a code
       </button>
