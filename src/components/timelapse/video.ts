@@ -23,7 +23,10 @@ const PIXELS: Record<Quality, { long: number; short: number; bitrate: number }> 
   "720p": { long: 1280, short: 720, bitrate: 3_000_000 },
   "1080p": { long: 1920, short: 1088, bitrate: 6_000_000 },
 };
-const FPS = 24;
+/** Both divide evenly into what screens show, so movement stays even. (24 didn't, and stuttered.) */
+export type Fps = 30 | 60;
+/** Twice the pictures, but they're more alike: not twice the size. */
+const bitrateFor = (q: Quality, fps: Fps) => PIXELS[q].bitrate * (fps === 60 ? 1.5 : 1);
 /** Starts with a breath, ends on the whole trip. */
 const START_MS = 600;
 const END_S = 3;
@@ -36,13 +39,14 @@ export function replayMs(stops: LapseStop[], shape: Shape): number {
   return shots.reduce((s, x) => s + x.ms, 0) + stops.reduce((s, x) => s + restMs(x), 0) + START_MS;
 }
 export const videoSeconds = (ms: number, speed: number) => ms / 1000 / speed + END_S;
-export const videoMegabytes = (seconds: number, quality: Quality) => (seconds * PIXELS[quality].bitrate) / 8e6;
+export const videoMegabytes = (seconds: number, quality: Quality, fps: Fps) => (seconds * bitrateFor(quality, fps)) / 8e6;
 
 export interface VideoOptions {
   stops: LapseStop[];
   shape: Shape;
   speed: number;
   quality: Quality;
+  fps: Fps;
   theme: Theme;
   title: string;
   /** The two lines under the map when `n` stops have landed (one more than there are is the end). */
@@ -61,10 +65,10 @@ const turn = () =>
   });
 const TOO_LONG_MS = 4000;
 
-export async function makeVideo({ stops, shape, speed, quality, theme, title, caption, signal, onProgress }: VideoOptions): Promise<VideoResult> {
+export async function makeVideo({ stops, shape, speed, quality, fps, theme, title, caption, signal, onProgress }: VideoOptions): Promise<VideoResult> {
   const [W, H] = SIZE[shape];
-  const { long, short, bitrate } = PIXELS[quality];
-  const fps = FPS;
+  const { long, short } = PIXELS[quality];
+  const bitrate = bitrateFor(quality, fps);
   const scale = long / Math.max(W, H);
   const shots = planShots(stops, W, H);
   await loadTiles(tilesFor(shots, W, H), signal, (p) => onProgress(p, true));

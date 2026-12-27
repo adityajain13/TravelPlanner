@@ -83,8 +83,32 @@ export function VideoStatus() {
 function Done({ result, note, setNote }: { result: import("./sinks").VideoResult; note: string | null; setNote: (s: string) => void }) {
   const mb = `${Math.max(1, Math.round(result.bytes / 1e6))} MB`;
   const here = "file" in result ? result : null;
-  // The app lends the page its file to play; if that fails, the phone's own player does it
+  // The app lends the page its file to play; if that fails, the phone's own player does it.
+  // It's fetched whole: Android's web view can't jump around in a file the app serves, so longer videos never started
   const [unplayable, setUnplayable] = useState(false);
+  const [lent, setLent] = useState<string | null>(null);
+  useEffect(() => {
+    if (here) return;
+    const ac = new AbortController();
+    let url: string | undefined;
+    fetch(`${APP_VIDEO}?${Date.now()}`, { signal: ac.signal })
+      .then(async (r) => {
+        const file = await r.blob();
+        if (ac.signal.aborted) return;
+        if (!r.ok || file.size !== result.bytes) throw new Error(`Got ${file.size} of ${result.bytes} bytes`);
+        setLent((url = URL.createObjectURL(file)));
+      })
+      .catch((e) => {
+        if (ac.signal.aborted) return;
+        console.error(e);
+        setUnplayable(true);
+      });
+    return () => {
+      ac.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [here, result.bytes]);
+  const src = here ? here.url : lent;
   const canShare = !here || !!navigator.canShare?.({ files: [here.file] });
   const save = () => {
     if (!here) return setNote(saveKept() ? "Saved to your gallery, in Atlas Journeys." : "Couldn't save the video. Try Share instead.");
@@ -99,8 +123,12 @@ function Done({ result, note, setNote }: { result: import("./sinks").VideoResult
         <button type="button" onClick={() => !nativeVideo()?.openFile() && setNote("There's no app on this phone to play it with.")} className={`${other} w-full`}>
           <Play className="size-4" /> Watch
         </button>
+      ) : !src ? (
+        <div role="status" className="grid h-[55dvh] place-items-center rounded-2xl bg-black text-[14px] text-white/70">
+          Opening your video
+        </div>
       ) : (
-        <VideoPlayer src={here ? here.url : `${APP_VIDEO}?${result.bytes}`} label="Your time-lapse" onError={() => !here && setUnplayable(true)} />
+        <VideoPlayer src={src} label="Your time-lapse" onError={() => !here && setUnplayable(true)} />
       )}
       <div className="flex items-center justify-end gap-2">
         <p className="mr-auto text-[13px] text-muted">{mb}</p>

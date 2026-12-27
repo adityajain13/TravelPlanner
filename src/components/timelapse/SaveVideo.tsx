@@ -6,7 +6,7 @@ import { useTheme } from "../../lib/theme";
 import { Modal } from "../Modal";
 import { Chips } from "../Pickers";
 import type { LapseStop } from "./route";
-import { canMakeVideo, replayMs, videoMegabytes, videoSeconds, type Quality, type Shape } from "./video";
+import { canMakeVideo, replayMs, videoMegabytes, videoSeconds, type Fps, type Quality, type Shape } from "./video";
 
 const clock = (s: number) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
 /** Longer than this nobody watches, and a phone may run out of memory making it. */
@@ -27,6 +27,7 @@ export function SaveVideo({ title, stopsFor, hasBoth, caption, onClose }: Props)
   const [sights, setSights] = useState(hasBoth);
   const [shape, setShape] = useState<Shape>(() => (window.innerWidth < window.innerHeight ? "tall" : "wide"));
   const [quality, setQuality] = useState<Quality>(() => (Math.min(window.innerWidth, window.innerHeight) < 700 ? "720p" : "1080p"));
+  const [fps, setFps] = useState<Fps>(60);
   const stops = useMemo(() => stopsFor(sights), [stopsFor, sights]);
   const ms = useMemo(() => replayMs(stops, shape), [stops, shape]);
   const speeds = [4, 2, 1].filter((s, i) => i === 0 || videoSeconds(ms, s) <= MAX_S);
@@ -47,7 +48,7 @@ export function SaveVideo({ title, stopsFor, hasBoth, caption, onClose }: Props)
         : null;
 
   const make = () => {
-    void startVideo({ stops, shape, speed, quality, theme, title, caption: (n) => caption(stops, n) });
+    void startVideo({ stops, shape, speed, quality, fps, theme, title, caption: (n) => caption(stops, n) });
     onClose();
   };
 
@@ -72,8 +73,11 @@ export function SaveVideo({ title, stopsFor, hasBoth, caption, onClose }: Props)
           <Choice label="Quality">
             <Chips label="Quality" options={[{ key: "720p" as const, label: "720p" }, { key: "1080p" as const, label: "1080p" }]} isOn={(k) => k === quality} onPick={setQuality} />
           </Choice>
+          <Choice label="Smoothness">
+            <Chips label="Smoothness" options={[{ key: "60" as const, label: "60 fps" }, { key: "30" as const, label: "30 fps, quicker to make" }]} isOn={(k) => Number(k) === fps} onPick={(k) => setFps(k === "60" ? 60 : 30)} />
+          </Choice>
           <div className="flex items-center justify-between gap-3">
-            <p className="text-[13px] text-muted">Up to {Math.ceil(videoMegabytes(seconds, quality))} MB</p>
+            <p className="text-[13px] text-muted">Up to {Math.ceil(videoMegabytes(seconds, quality, fps))} MB</p>
             <button type="button" onClick={make} disabled={!stops.length} className={`${main} disabled:opacity-50`}>
               Make video
             </button>
