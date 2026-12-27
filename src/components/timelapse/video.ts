@@ -1,9 +1,10 @@
 import * as maplibregl from "maplibre-gl";
-import { BufferTarget, CanvasSource, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, type VideoCodec } from "mediabunny";
 import { PROTOMAPS_KEY } from "../../lib/mapStyle";
+import { nativeVideo } from "../../lib/native";
 import { isDark, type Theme } from "../../lib/theme";
 import type { LapseStop } from "./route";
 import { opening, planShots, tilesFor } from "./shots";
+import { openSink, type Sink, type VideoResult } from "./sinks";
 import { addLayers, ICONS, lapseStyle, layWay, loadTiles, restMs, roadsFor, showStops, TAG_MS, uncover, wayTo } from "./scene";
 
 /*
@@ -13,16 +14,21 @@ import { addLayers, ICONS, lapseStyle, layWay, loadTiles, restMs, roadsFor, show
 
 type Pt = [number, number];
 export type Shape = "tall" | "wide";
-/** Laid out like a phone or laptop screen, then drawn larger: 1080p, or 720p when the device can't encode that. */
+/** "quick": 720p, which is what WhatsApp sends anyway. "sharp": more detail, about twice the wait. */
+export type Quality = "quick" | "sharp";
+export type { VideoResult };
+/** Laid out like a phone or laptop screen, then drawn larger. */
 const SIZE: Record<Shape, [number, number]> = { tall: [432, 768], wide: [960, 540] };
-const SCALES: Record<Shape, number[]> = { tall: [2.5, 5 / 3], wide: [2, 4 / 3] };
-const FPS = 30;
-const BITRATE = 5_000_000;
+/** Every side comes out a multiple of 16: many phones' encoders take nothing else (which rules out 1080). */
+const PIXELS: Record<Quality, { long: number; fps: number; bitrate: number }> = {
+  quick: { long: 1280, fps: 24, bitrate: 3_000_000 },
+  sharp: { long: 1792, fps: 30, bitrate: 6_000_000 },
+};
 /** Starts with a breath, ends on the whole trip. */
 const START_MS = 600;
 const END_S = 3;
 
-export const canMakeVideo = () => typeof VideoEncoder !== "undefined" && !!PROTOMAPS_KEY;
+export const canMakeVideo = () => (!!nativeVideo() || typeof VideoEncoder !== "undefined") && !!PROTOMAPS_KEY;
 
 /** How long the replay takes at 1×, without the ending (ms). */
 export function replayMs(stops: LapseStop[], shape: Shape): number {
@@ -30,23 +36,13 @@ export function replayMs(stops: LapseStop[], shape: Shape): number {
   return shots.reduce((s, x) => s + x.ms, 0) + stops.reduce((s, x) => s + restMs(x), 0) + START_MS;
 }
 export const videoSeconds = (ms: number, speed: number) => ms / 1000 / speed + END_S;
-export const videoMegabytes = (seconds: number) => (seconds * BITRATE) / 8e6;
-
-async function encoderFor(shape: Shape): Promise<{ codec: VideoCodec; scale: number } | null> {
-  const [W, H] = SIZE[shape];
-  // H.264 plays everywhere; the others only when a device can't make it
-  for (const codecs of [["avc"], ["vp9", "av1"]] as VideoCodec[][])
-    for (const scale of SCALES[shape]) {
-      const codec = await getFirstEncodableVideoCodec(codecs, { width: Math.round(W * scale), height: Math.round(H * scale), bitrate: BITRATE });
-      if (codec) return { codec, scale };
-    }
-  return null;
-}
+export const videoMegabytes = (seconds: number, quality: Quality) => (seconds * PIXELS[quality].bitrate) / 8e6;
 
 export interface VideoOptions {
   stops: LapseStop[];
   shape: Shape;
   speed: number;
+  quality: Quality;
   theme: Theme;
   title: string;
   /** The two lines under the map when `n` stops have landed (one more than there are is the end). */
@@ -56,11 +52,19 @@ export interface VideoOptions {
   onProgress: (share: number, loading: boolean) => void;
 }
 
-export async function makeVideo({ stops, shape, speed, theme, title, caption, signal, onProgress }: VideoOptions): Promise<Blob> {
+/** Lets everything else have a turn. Timers are slowed down in a page that's off screen; messages aren't. */
+const turn = () =>
+  new Promise<void>((resolve) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => (ch.port1.close(), resolve());
+    ch.port2.postMessage(0);
+  });
+const TOO_LONG_MS = 4000;
+
+export async function makeVideo({ stops, shape, speed, quality, theme, title, caption, signal, onProgress }: VideoOptions): Promise<VideoResult> {
   const [W, H] = SIZE[shape];
-  const enc = await encoderFor(shape);
-  if (!enc) throw new Error("no encoder");
-  const { scale } = enc;
+  const { long, fps, bitrate } = PIXELS[quality];
+  const scale = long / Math.max(W, H);
   const shots = planShots(stops, W, H);
   await loadTiles(tilesFor(shots, W, H), signal, (p) => onProgress(p, true));
   await document.fonts?.ready;
@@ -69,10 +73,10 @@ export async function makeVideo({ stops, shape, speed, theme, title, caption, si
   const box = document.createElement("div");
   box.style.cssText = `position:fixed;left:-10000px;top:0;width:${W}px;height:${H}px;pointer-events:none`;
   document.body.appendChild(box);
-  // Keeps the screen on; a phone that goes to sleep stops drawing
-  const lock = await navigator.wakeLock?.request("screen").catch(() => undefined);
+  // In a browser a phone that goes to sleep stops drawing; the app carries on
+  const lock = nativeVideo() ? undefined : await navigator.wakeLock?.request("screen").catch(() => undefined);
   let map: maplibregl.Map | undefined;
-  let output: Output | undefined;
+  let sink: Sink | null = null;
   try {
     const style = lapseStyle(theme);
     map = new maplibregl.Map({
@@ -96,28 +100,38 @@ export async function makeVideo({ stops, shape, speed, theme, title, caption, si
     const g = canvas.getContext("2d", { alpha: false })!;
     const look = overlay(g, W, H, title);
 
-    const target = new BufferTarget();
-    output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }), target });
-    const source = new CanvasSource(canvas, { codec: enc.codec, bitrate: BITRATE, keyFrameInterval: 2 });
-    output.addVideoTrack(source, { frameRate: FPS });
-    await output.start();
+    const name = `${title.replace(/[^\p{L}\p{N}]+/gu, " ").trim() || "Trip"} time-lapse.mp4`;
+    const out = (sink = await openSink(canvas, name, { width: canvas.width, height: canvas.height, fps, bitrate }));
+    if (!out) throw new Error("no encoder");
 
-    /** Draws the map until everything in view is on it. */
+    // A phone can take the graphics away while the app is off screen. The map puts itself back when they return
+    let lost = false;
+    m.on("webglcontextlost", () => (lost = true));
+    m.on("webglcontextrestored", () => (lost = false));
+    const inView = () => !lost && m.areTilesLoaded() && m.isSourceLoaded("lapse") && m.isSourceLoaded("lapse-live");
+    /** Draws the map with everything in view on it. */
     const settle = async () => {
-      for (const until = performance.now() + 4000; ; ) {
-        m.redraw();
-        if ((m.areTilesLoaded() && m.isSourceLoaded("lapse") && m.isSourceLoaded("lapse-live")) || performance.now() > until) return;
-        await new Promise((r) => setTimeout(r, 4));
-        signal.throwIfAborted();
+      let since = performance.now();
+      for (;;) {
+        if (!lost) m.redraw();
+        if (inView()) return;
+        while (!inView()) {
+          await turn();
+          signal.throwIfAborted();
+          // Never stuck on one tile; without graphics there's nothing to draw, so that is waited out
+          if (lost) since = performance.now();
+          else if (performance.now() - since > TOO_LONG_MS) return;
+        }
       }
     };
 
-    const total = Math.round((replayMs(stops, shape) / 1000 / speed + END_S) * FPS);
-    const step = (1000 / FPS) * speed;
+    const total = Math.round((replayMs(stops, shape) / 1000 / speed + END_S) * fps);
+    const step = (1000 / fps) * speed;
     let at = 0;
     let ms = 0;
     let rest = START_MS;
     let shown = -1;
+    let drawn = "";
     for (let f = 0; f < total; f++) {
       signal.throwIfAborted();
       if (f) {
@@ -140,6 +154,18 @@ export async function makeVideo({ stops, shape, speed, theme, title, caption, si
           }
         }
       }
+      // Standing still at a stop: the same picture again, which costs next to nothing
+      const now = `${at}|${at > stops.length ? 0 : ms}`;
+      if (now === drawn) {
+        await out.add(true);
+        if (f % 24 === 0) {
+          onProgress(f / total, false);
+          await turn();
+          signal.throwIfAborted();
+        }
+        continue;
+      }
+      drawn = now;
       if (shown !== at) {
         shown = at;
         showStops(m, stops, Math.min(at, stops.length), roads);
@@ -164,16 +190,16 @@ export async function makeVideo({ stops, shape, speed, theme, title, caption, si
       if (riding) look.head(place(shot.head!(t)), stops[at].color);
       if (here && ms <= Math.min(TAG_MS, shot.ms * 0.6)) look.tag(place([here.lng, here.lat]), here);
       look.frame(caption(at), f / Math.max(1, total - 1));
-      await source.add(f / FPS, 1 / FPS);
-      if (f % 6 === 0) {
+      await out.add(false);
+      if (f % 4 === 0) {
         onProgress(f / total, false);
-        await new Promise((r) => setTimeout(r));
+        out.progress(0.1 + (f / total) * 0.9);
+        await turn();
       }
     }
-    await output.finalize();
-    return new Blob([target.buffer!], { type: "video/mp4" });
+    return await out.finish();
   } catch (e) {
-    await output?.cancel().catch(() => undefined);
+    await sink?.cancel().catch(() => undefined);
     throw e;
   } finally {
     map?.remove();

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
+import { videoBusy } from "../lib/videoJob";
 
 /** A page opened this recently just reloads into a new version; nothing has been started on it yet. */
 const JUST_OPENED_MS = 10_000;
-const busy = () => !!document.querySelector('[role="dialog"]') || !!(document.activeElement as HTMLInputElement | null)?.value;
+const busy = () => videoBusy() || !!document.querySelector('[role="dialog"]') || !!(document.activeElement as HTMLInputElement | null)?.value;
 const CHECK_MS = 20 * 60_000;
 
 /**

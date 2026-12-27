@@ -16,6 +16,7 @@ import { installPointerEffects } from "./components/motion";
 import { GlobeSpinner } from "./components/Logo";
 import { UpdateNotice } from "./components/UpdateNotice";
 import { FormErrors } from "./components/FormErrors";
+import { VideoStatus } from "./components/timelapse/VideoStatus";
 
 openAtHome(import.meta.env.BASE_URL);
 
@@ -61,6 +62,7 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <UpdateNotice />
     <FormErrors />
+    <VideoStatus />
     <SessionProvider>
       <RouterProvider router={router} />
       <ConfirmHost />
